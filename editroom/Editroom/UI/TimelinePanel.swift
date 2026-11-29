@@ -36,7 +36,7 @@ struct TimelineToolbar: View {
     @ObservedObject var model: EditorModel
 
     var body: some View {
-        // Left: tools and the edits they go with. Right: editing modes and zoom.
+        // Left: tools and the edits they go with. Right: editing modes (auto-compact to icons on narrow windows) and zoom.
         HStack(spacing: 8) {
             HStack(spacing: 2) {
                 ToolKey(symbol: "cursorarrow", on: model.tool == .move, help: "Select (V or A)") { model.tool = .move }
@@ -44,18 +44,41 @@ struct TimelineToolbar: View {
             }
             .padding(3)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.bg))
+            .fixedSize()
+
             TextAction(title: "Split", help: "Split at Playhead (⌘K)") { model.splitAtPlayhead() }
+                .fixedSize()
             TextAction(title: "Delete", help: "Delete (⌫)") { model.deleteSelected() }
                 .disabled(model.selection.isEmpty && model.mediaSelection.isEmpty && model.folderSelection.isEmpty)
+                .fixedSize()
             if model.project.inPoint != nil || model.project.outPoint != nil {
-                RangeReadout(model: model).padding(.leading, 4)
+                RangeReadout(model: model)
+                    .padding(.leading, 4)
+                    .fixedSize()
             }
-            Spacer()
-            ToggleChip(title: "Strip", on: model.thumbnails, help: "Filmstrip: pictures in clips. Off shows clips as flat color by type") { model.thumbnails.toggle() }
-            ToggleChip(title: "Snap", on: model.snapping, help: "Snapping (S)") { model.snapping.toggle() }
-            ToggleChip(title: "Sticky", on: model.sticky, help: "Sticky Edges (R): clips touching a clip that changes length move with it") { model.sticky.toggle() }
-            ToggleChip(title: "Skim", on: model.skimming, help: "Skimming (K): hover the timeline to preview frames") { model.skimming.toggle() }
-            ToggleChip(title: "Audio", on: model.audioScrub, help: "Audio Scrubbing (⇧S): hear sound while dragging the playhead or skimming") { model.audioScrub.toggle() }
+
+            Spacer(minLength: 8)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    ToggleChip(title: "Strip", on: model.thumbnails, help: "Filmstrip: pictures in clips. Off shows clips as flat color by type") { model.thumbnails.toggle() }
+                    ToggleChip(title: "Snap", on: model.snapping, help: "Snapping (S)") { model.snapping.toggle() }
+                    ToggleChip(title: "Sticky", on: model.sticky, help: "Sticky Edges (R): clips touching a clip that changes length move with it") { model.sticky.toggle() }
+                    ToggleChip(title: "Skim", on: model.skimming, help: "Skimming (K): hover the timeline to preview frames") { model.skimming.toggle() }
+                    ToggleChip(title: "Audio", on: model.audioScrub, help: "Audio Scrubbing (⇧S): hear sound while dragging the playhead or skimming") { model.audioScrub.toggle() }
+                }
+                .fixedSize()
+
+                HStack(spacing: 3) {
+                    IconButton(symbol: "film", active: model.thumbnails, size: 26, help: "Filmstrip") { model.thumbnails.toggle() }
+                    IconButton(symbol: "magnet", active: model.snapping, size: 26, help: "Snapping (S)") { model.snapping.toggle() }
+                    IconButton(symbol: "link", active: model.sticky, size: 26, help: "Sticky Edges (R)") { model.sticky.toggle() }
+                    IconButton(symbol: "hand.point.up.left", active: model.skimming, size: 26, help: "Skimming (K)") { model.skimming.toggle() }
+                    IconButton(symbol: "speaker.wave.2", active: model.audioScrub, size: 26, help: "Audio Scrubbing (⇧S)") { model.audioScrub.toggle() }
+                }
+                .fixedSize()
+            }
+
             IconButton(symbol: "arrow.left.and.right", help: "Zoom to Fit (⇧Z)") { model.zoomToFit() }
                 .padding(.leading, 4)
         }

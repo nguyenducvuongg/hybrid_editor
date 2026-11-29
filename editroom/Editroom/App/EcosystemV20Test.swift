@@ -280,7 +280,39 @@ enum EcosystemV20Test {
             log("PASS [D5] Bundle v\(ver) (\(bld)) & test-safe Sparkle guard verified")
         }
 
-        log("ALL 5 ECOSYSTEM V2.0 CHECKS PASSED")
+        // =========================================================================
+        // D6: Responsive PanelLayout Clamping & Smart Inspector Auto-Collapse
+        // =========================================================================
+        do {
+            let layout = PanelLayout.shared
+            let savedLib = layout.libraryWidth, savedInsp = layout.inspectorWidth, savedChat = layout.agentChatWidth
+            let savedShowLib = layout.showLibrary, savedShowInsp = layout.showInspector, savedShowChat = layout.showAgentChat
+            defer {
+                layout.libraryWidth = savedLib; layout.inspectorWidth = savedInsp; layout.agentChatWidth = savedChat
+                layout.showLibrary = savedShowLib; layout.showInspector = savedShowInsp; layout.showAgentChat = savedShowChat
+            }
+
+            layout.showLibrary = true; layout.showInspector = true; layout.showAgentChat = true
+            layout.libraryWidth = 440; layout.inspectorWidth = 380; layout.agentChatWidth = 520
+            let clamped = layout.resolvedWidths(for: 1080, minPreview: 380)
+            let remainingPreview = 1080 - (clamped.library + clamped.inspector + clamped.chat + 3)
+            guard remainingPreview >= 380 else {
+                return fail("D6", "Preview collapsed to \(remainingPreview)pt at 1080pt window width")
+            }
+
+            layout.showAgentChat = false; layout.showInspector = true
+            layout.toggleAgentChat(windowWidth: 1200)
+            guard layout.showAgentChat && !layout.showInspector else {
+                return fail("D6", "Inspector did not auto-collapse when opening Hybrid AI at 1200pt width")
+            }
+            layout.toggleAgentChat(windowWidth: 1200)
+            guard !layout.showAgentChat && layout.showInspector else {
+                return fail("D6", "Inspector did not restore after closing Hybrid AI")
+            }
+            log("PASS [D6] Responsive PanelLayout clamping (preview=\(Int(remainingPreview))pt @ 1080pt) & smart auto-collapse verified")
+        }
+
+        log("ALL 6 ECOSYSTEM V2.0 CHECKS PASSED")
         return true
     }
 }

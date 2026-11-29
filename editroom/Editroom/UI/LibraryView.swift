@@ -87,56 +87,65 @@ struct LibraryView: View {
             return tree.label(at)
         }
         return VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                if activeTab == .stock {
-                    Text("STOCK")
-                        .font(Theme.label())
-                        .kerning(1.6)
-                        .foregroundStyle(Theme.textDim)
-                } else if activeTab == .broll {
-                    Text("B-ROLL")
-                        .font(Theme.label())
-                        .kerning(1.6)
-                        .foregroundStyle(Theme.textDim)
-                } else if let folder {
-                    MediaTitle(model: model, tree: tree, folder: folder)
-                } else {
-                    Text("MEDIA")
-                        .font(Theme.label())
-                        .kerning(1.6)
-                        .foregroundStyle(Theme.textDim)
-                }
-                if model.importCount > 0 {
-                    ProgressView().controlSize(.small).scaleEffect(0.6).frame(width: 14, height: 14)
-                }
-                Spacer()
-                if activeTab == .media {
-                    AddButton(model: model, symbol: "textformat", payload: .text, help: "Text: click to add at the playhead, or drag to the timeline")
-                    AddButton(model: model, symbol: "solid", payload: .solid, help: "Solid: click to add at the playhead, or drag to the timeline")
-                    IconButton(symbol: "square.and.arrow.down", size: 26, help: "Import Media (⌘I)") { model.showImportPanel() }
+            // Unified dark-mode segmented tab header (matches Hybrid AI & About)
+            HStack(spacing: 2) {
+                ForEach(LibraryTab.allCases) { tab in
+                    let selected = activeTab == tab
+                    Button { activeTab = tab } label: {
+                        Text(tab.rawValue)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(selected ? Theme.text : Theme.textDim)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 24)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(selected ? Theme.raised : .clear))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(selected ? Theme.stroke : .clear))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 12)
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.bg))
+            .padding(.horizontal, 10)
             .frame(height: 44)
             .contentShape(Rectangle())
-            // Right-click: the header buttons' actions in words, and how the list looks.
             .contextMenu { panelMenu }
 
-            Picker("", selection: $activeTab) {
-                ForEach(LibraryTab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
+            Hairline()
+
+            if activeTab == .media {
+                HStack(spacing: 4) {
+                    if let folder {
+                        MediaTitle(model: model, tree: tree, folder: folder)
+                    } else {
+                        Text("MEDIA")
+                            .font(Theme.label())
+                            .kerning(1.4)
+                            .foregroundStyle(Theme.textFaint)
+                    }
+                    if model.importCount > 0 {
+                        ProgressView().controlSize(.small).scaleEffect(0.6).frame(width: 14, height: 14)
+                    }
+                    Spacer(minLength: 4)
+                    AddButton(model: model, symbol: "textformat", payload: .text, help: "Text: click to add at the playhead, or drag to the timeline")
+                    AddButton(model: model, symbol: "solid", payload: .solid, help: "Solid: click to add at the playhead, or drag to the timeline")
+                    IconButton(symbol: "square.and.arrow.down", size: 24, help: "Import Media (⌘I)") { model.showImportPanel() }
                 }
+                .padding(.leading, 12)
+                .padding(.trailing, 8)
+                .frame(height: 34)
+                .contentShape(Rectangle())
+                .contextMenu { panelMenu }
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
 
             if activeTab == .stock {
                 StockLibraryView(model: model)
+                    .padding(.top, 10)
             } else if activeTab == .broll {
                 BRollBrowserView(model: model)
+                    .padding(.top, 10)
             } else {
             ScrollViewReader { proxy in
             ScrollView {

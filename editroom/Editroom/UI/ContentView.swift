@@ -15,49 +15,76 @@ struct ContentView: View {
     var body: some View {
         GeometryReader { geo in
             let frame = geo.frame(in: .global)
+            let widths = layout.resolvedWidths(for: geo.size.width)
+            let editorWidth = max(320, geo.size.width - (layout.showAgentChat ? widths.chat + 1 : 0))
+            let maxTimelineHeight = max(170, geo.size.height - 240)
+            let resolvedTimelineHeight = min(layout.timelineHeight, maxTimelineHeight)
+
             if model.viewerOnly {
                 PreviewView(model: model)
             } else {
-            VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    LibraryView(model: model, media: model.media)
-                        .frame(width: layout.libraryWidth)
-                        // `--library-width N` (testing): the Media panel that wide.
-                        .onAppear {
-                            let args = CommandLine.arguments
-                            if let k = args.firstIndex(of: "--library-width"), args.count > k + 1, let w = Double(args[k + 1]) {
-                                layout.libraryWidth = min(440, max(190, w))
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            if layout.showLibrary {
+                                LibraryView(model: model, media: model.media)
+                                    .frame(width: widths.library)
+                                    // `--library-width N` (testing): the Media panel that wide.
+                                    .onAppear {
+                                        let args = CommandLine.arguments
+                                        if let k = args.firstIndex(of: "--library-width"), args.count > k + 1, let w = Double(args[k + 1]) {
+                                            layout.libraryWidth = min(440, max(190, w))
+                                        }
+                                    }
+                                    .background(MagicAnchor(key: "library"))
+                                Splitter(vertical: true) { x in
+                                    let maxLib = max(190, min(440, editorWidth - 380 - (layout.showInspector ? widths.inspector : 0)))
+                                    layout.libraryWidth = min(maxLib, max(190, x - frame.minX))
+                                }
+                            }
+
+                            PreviewView(model: model)
+                                .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+
+                            if layout.showInspector {
+                                Splitter(vertical: true) { x in
+                                    let rightEdge = layout.showAgentChat ? (frame.maxX - widths.chat - 1) : frame.maxX
+                                    let maxInsp = max(250, min(380, editorWidth - 380 - (layout.showLibrary ? widths.library : 0)))
+                                    layout.inspectorWidth = min(maxInsp, max(250, rightEdge - x))
+                                }
+                                InspectorView(model: model)
+                                    .frame(width: widths.inspector)
+                                    .background(MagicAnchor(key: "inspector"))
                             }
                         }
-                        .background(MagicAnchor(key: "library"))
-                    Splitter(vertical: true) { x in
-                        layout.libraryWidth = min(440, max(190, x - frame.minX))
+                        .allowsHitTesting(!locked)
+
+                        Splitter(vertical: false) { y in
+                            layout.timelineHeight = min(max(200, geo.size.height - 240), max(170, frame.maxY - y))
+                        }
+                        TimelinePanel(model: model)
+                            .frame(height: resolvedTimelineHeight)
+                            .allowsHitTesting(!locked)
                     }
-                    PreviewView(model: model)
-                    Hairline(vertical: true)
-                    InspectorView(model: model)
-                        .frame(width: InspectorView.width)
-                        .background(MagicAnchor(key: "inspector"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
                     if layout.showAgentChat {
                         Splitter(vertical: true) { x in
-                            layout.agentChatWidth = min(540, max(320, frame.maxX - x))
+                            let maxChat = max(300, min(520, geo.size.width - 520))
+                            layout.agentChatWidth = min(maxChat, max(300, frame.maxX - x))
                         }
                         AgentChatPanel(model: model)
-                            .frame(width: layout.agentChatWidth)
+                            .frame(width: widths.chat)
+                            .frame(maxHeight: .infinity)
                     }
                 }
-                .allowsHitTesting(!locked)
-                Splitter(vertical: false) { y in
-                    layout.timelineHeight = min(max(200, geo.size.height - 240), max(170, frame.maxY - y))
-                }
-                TimelinePanel(model: model)
-                    .frame(height: min(layout.timelineHeight, max(170, geo.size.height - 240)))
-                    .allowsHitTesting(!locked)
-            }
-            // A Media item being scrubbed when Magic starts lets the viewer go back.
-            .onChange(of: locked) { _, now in if now { model.sourcePreview.clear() } }
-            // A hairline under the title bar.
-            .overlay(alignment: .top) { Hairline(solid: true) }
+                .animation(.easeOut(duration: 0.16), value: layout.showLibrary)
+                .animation(.easeOut(duration: 0.16), value: layout.showInspector)
+                .animation(.easeOut(duration: 0.16), value: layout.showAgentChat)
+                // A Media item being scrubbed when Magic starts lets the viewer go back.
+                .onChange(of: locked) { _, now in if now { model.sourcePreview.clear() } }
+                // A hairline under the title bar.
+                .overlay(alignment: .top) { Hairline(solid: true) }
             }
         }
         .id(themes.look)
@@ -103,6 +130,7 @@ struct ContentView: View {
 struct WindowRoot: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject private var themes = ThemeStore.shared
+    @ObservedObject private var layout = PanelLayout.shared
     @State private var width: CGFloat = 1480
 
     var body: some View {
@@ -114,18 +142,27 @@ struct WindowRoot: View {
             .toolbarBackground(Theme.panel, for: .windowToolbar)
             .toolbarBackground(.visible, for: .windowToolbar)
             .toolbar {
-                // One item across the title bar from the traffic lights: the tabs, then Magic and Export.
+                // One item across the title bar from the traffic lights: tabs, workspace pane toggles, Hybrid AI, Export.
                 ToolbarItem(placement: .navigation) {
                     HStack(spacing: 0) {
                         TabStrip(workspace: workspace)
-                            .padding(.trailing, 14)
+                            .padding(.trailing, 10)
                         ExportProgressPill(queue: model.exports)
-                        AIAssistantToolbarButton(model: model)
+                        HStack(spacing: 2) {
+                            IconButton(symbol: "sidebar.left", active: layout.showLibrary, size: 26, help: "Toggle Library (⌘1)") {
+                                layout.showLibrary.toggle()
+                            }
+                            IconButton(symbol: "sidebar.right", active: layout.showInspector, size: 26, help: "Toggle Inspector (⌘2)") {
+                                layout.showInspector.toggle()
+                            }
+                        }
+                        .padding(.trailing, 6)
+                        AIAssistantToolbarButton(model: model, windowWidth: width)
                             .padding(.trailing, 8)
                         PillButton(title: "Export", prominent: true) { model.showExport = true }
                             .help("Export (\(ShortcutStore.shared.combos(.export).first?.display ?? "⌘E"))")
                     }
-                    .frame(width: max(560, width - 104))
+                    .frame(width: max(560, width - 96))
                     .id(themes.look)
                 }
                 .withoutGlass()
@@ -135,6 +172,7 @@ struct WindowRoot: View {
 
 private struct AIAssistantToolbarButton: View {
     @ObservedObject var model: EditorModel
+    var windowWidth: CGFloat = 1480
     @ObservedObject private var layout = PanelLayout.shared
     @ObservedObject private var chatStore = ChatSessionStore.shared
     @ObservedObject private var state = MagicState.shared
@@ -165,8 +203,8 @@ private struct AIAssistantToolbarButton: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if let status = liveActivityText, !status.isEmpty {
-                Text(status.count > 36 ? String(status.prefix(35)) + "…" : status)
+            if windowWidth >= 1180, let status = liveActivityText, !status.isEmpty {
+                Text(status.count > 30 ? String(status.prefix(29)) + "…" : status)
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.textDim)
                     .lineLimit(1)
@@ -179,7 +217,7 @@ private struct AIAssistantToolbarButton: View {
                     if chatStore.isRunning { chatStore.cancelActiveTurn() }
                     MagicShow.stopAll()
                 } else {
-                    layout.showAgentChat.toggle()
+                    layout.toggleAgentChat(windowWidth: windowWidth)
                 }
             } label: {
                 HStack(spacing: 6) {
@@ -361,151 +399,5 @@ extension ToolbarContent {
         #else
         self
         #endif
-    }
-}
-
-
-/// Starts the magic edit. With Claude or ChatGPT on this Mac, it asks what to make first, the AI works
-/// it out in the background, and the swarm plays it onto the timeline. Without one, the swarm builds a
-/// cut on its own. While the AI works, a click stops it.
-struct MagicButton: View {
-    @ObservedObject var model: EditorModel
-    @ObservedObject var state = MagicState.shared
-    @ObservedObject var ai = MagicAgent.shared
-    @ObservedObject var connections = AgentConnect.shared
-    @State private var hovering = false
-
-    private var hasMedia: Bool { model.project.assets.contains { $0.kind != .audio } || !model.project.clips.isEmpty }
-    /// What Magic is doing, shown beside the button ("Looking at kareoke", "Analyzing 3 of 5", "Editing");
-    /// the button itself names who is working.
-    private var status: String? {
-        if ai.running {
-            if let stage = state.stage {
-                // What it's doing right now, while the thinking show runs; the swarm says "Editing".
-                if stage != "Editing", let doing = state.activity { return Self.sentence(doing) }
-                return stage
-            }
-            guard let s = ai.status else { return nil }
-            if let name = ai.agent?.name, s.hasPrefix("\(name) is ") { return Self.sentence(String(s.dropFirst(name.count + 4))) }
-            return s
-        }
-        return ai.ready ?? state.status ?? state.stage
-    }
-    private static func sentence(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
-    private static func clipped(_ s: String) -> String { s.count > 40 ? String(s.prefix(39)) + "…" : s }
-    /// Who's working, in the button: Claude or ChatGPT, or Local for Editroom's own cut.
-    private var worker: String? {
-        if ai.running { return ai.agent?.name }
-        return state.busy || state.stage != nil ? "Local" : nil
-    }
-    /// While Magic works, hovering offers Stop in the same space.
-    private var offerStop: Bool { working && hovering }
-    /// Anything Magic is doing that Stop (or esc) can stop: an AI working, Local reading or studying, the
-    /// thinking show, or the swarm.
-    private var working: Bool { ai.running || state.busy || state.stage != nil }
-
-    /// One of the button's faces.
-    private func face(_ text: String, spinning: Bool = false, icon: String = "wand.and.sparkles") -> some View {
-        HStack(spacing: 5) {
-            if spinning {
-                ProgressView().controlSize(.small).scaleEffect(0.55).frame(width: 12, height: 12)
-            } else {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-            }
-            Text(text)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(Theme.text)
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            // Right-aligned, so it grows to the left, away from the button.
-            // Kept at its own size (long ones cut short by hand): in the toolbar, anything that can
-            // shrink is shrunk, and the button must never be.
-            Text(Self.clipped(status ?? ""))
-                .font(.system(size: 11.5))
-                .foregroundStyle(Theme.text.opacity(0.6))
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize()
-                .id(status ?? "")
-                .transition(.opacity)
-                .animation(.easeOut(duration: 0.2), value: status)
-                .allowsHitTesting(false)
-            button.fixedSize().layoutPriority(1)
-        }
-        .fixedSize()
-    }
-
-    private var button: some View {
-        Button {
-            if working { MagicShow.stopAll() }
-            else {
-                connections.refresh()
-                ai.note = nil
-                ai.asking = true
-            }
-        } label: {
-            ZStack {
-                // Sized for who's working (or Magic), with room for Stop: it changes size only when a run
-                // starts or ends, never during one.
-                face(worker ?? "Magic", spinning: worker != nil).hidden()
-                face("Stop", icon: "stop.fill").hidden()
-                Group {
-                    if let worker {
-                        face(worker, spinning: true)
-                    } else {
-                        // Finished while away: sparkles until they're back.
-                        face("Magic", icon: ai.ready != nil ? "sparkles" : "wand.and.sparkles")
-                    }
-                }
-                .opacity(offerStop ? 0 : 1)
-                HStack(spacing: 5) {
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                    Text("Stop")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                }
-                .opacity(offerStop ? 1 : 0)
-            }
-            .padding(.horizontal, 11)
-            .frame(height: 26)
-            .fixedSize()
-            .background(Capsule().fill(Theme.ink.opacity(hovering ? 0.14 : 0.08)))
-            .overlay(Capsule().strokeBorder(Theme.ink.opacity(0.05)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .background(MagicAnchor(key: "magicButton"))
-        .disabled(!working && (!hasMedia || MagicShow.isRunning))
-        .opacity(hasMedia || working ? 1 : 0.4)
-        .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
-        // Which AIs are connected can change in AI Agents or in the apps themselves.
-        .onAppear { connections.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            connections.refresh()
-        }
-        .help(working ? "Stop Magic (esc)" : !hasMedia ? "Import some clips first"
-              : "Magic: have Claude or ChatGPT edit, or make a quick cut")
-        // One popover: what to make, or what the AI said when it finished.
-        .popover(isPresented: Binding(get: { ai.asking || ai.note != nil },
-                                      set: { if !$0 { ai.asking = false; ai.note = nil } }), arrowEdge: .bottom) {
-            Group {
-                if let note = ai.note {
-                    MagicNoteView(note: note, model: model) { ai.note = nil }
-                } else {
-                    MagicPopover(model: model, ai: ai) { ai.asking = false }
-                }
-            }
-            // The whole popover, arrow included, in the panel colour: otherwise its lighter system
-            // background flickers through at the top while it resizes.
-            .presentationBackground(Theme.panel)
-        }
     }
 }

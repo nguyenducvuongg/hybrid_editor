@@ -225,61 +225,107 @@ struct TransportBar: View {
 
     var body: some View {
         let fps = model.project.fps
+        ViewThatFits(in: .horizontal) {
+            fullTransportRow(fps: fps)
+            compactTransportRow(fps: fps)
+            narrowStackedTransport(fps: fps)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 72)
+    }
+
+    private func fullTransportRow(fps: Double) -> some View {
         ZStack {
             HStack(alignment: .center, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     TimecodeField(time: Double(clock.frame) / fps, fps: fps) { model.seek(to: $0) }
                     Text("/ " + Timecode.string(model.project.duration, fps: fps))
                         .font(Theme.mono(11.5, .regular))
                         .foregroundStyle(Theme.textFaint)
+                        .fixedSize()
                 }
-                Spacer()
-                IconButton(symbol: "repeat", active: model.loop, size: 28, help: "Loop Playback (L)") { model.loop.toggle() }
-                // Output level, left and right.
+                .fixedSize()
+                Spacer(minLength: 210)
+                trailingControls(compact: false)
+            }
+            playbackCluster(spacing: 4, playPadding: 10)
+        }
+    }
+
+    private func compactTransportRow(fps: Double) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            TimecodeField(time: Double(clock.frame) / fps, fps: fps) { model.seek(to: $0) }
+                .fixedSize()
+            Spacer(minLength: 6)
+            playbackCluster(spacing: 2, playPadding: 6)
+            Spacer(minLength: 6)
+            trailingControls(compact: true)
+        }
+    }
+
+    private func narrowStackedTransport(fps: Double) -> some View {
+        VStack(spacing: 4) {
+            playbackCluster(spacing: 2, playPadding: 6)
+            HStack(spacing: 8) {
+                TimecodeField(time: Double(clock.frame) / fps, fps: fps) { model.seek(to: $0) }
+                    .fixedSize()
+                Spacer(minLength: 4)
+                trailingControls(compact: true)
+            }
+        }
+    }
+
+    private func playbackCluster(spacing: CGFloat, playPadding: CGFloat) -> some View {
+        HStack(alignment: .center, spacing: spacing) {
+            IconButton(symbol: "backward.end.fill", size: 28, help: "Previous Edit (↑ or ⇧←)") { model.jumpToEdit(forward: false) }
+            IconButton(symbol: "backward.frame.fill", size: 28, help: "Back One Frame (←)") { model.step(frames: -1) }
+            PlayButton(playing: model.isPlaying) { model.togglePlay() }
+                .padding(.horizontal, playPadding)
+            IconButton(symbol: "forward.frame.fill", size: 28, help: "Forward One Frame (→)") { model.step(frames: 1) }
+            IconButton(symbol: "forward.end.fill", size: 28, help: "Next Edit (↓ or ⇧→)") { model.jumpToEdit(forward: true) }
+        }
+        .fixedSize()
+    }
+
+    private func trailingControls(compact: Bool) -> some View {
+        HStack(alignment: .center, spacing: compact ? 4 : 8) {
+            IconButton(symbol: "repeat", active: model.loop, size: 26, help: "Loop Playback (L)") { model.loop.toggle() }
+            if !compact {
                 HStack(spacing: 2) {
                     LevelMeter(meters: meters, side: .left).frame(width: 4)
                     LevelMeter(meters: meters, side: .right).frame(width: 4)
                 }
-                .frame(height: 24)
-                .padding(.horizontal, 4)
+                .frame(height: 22)
+                .padding(.horizontal, 3)
                 .help("Output level, left and right")
-                Menu {
-                    ForEach(Self.zooms, id: \.0) { item in
-                        Button(item.0) { zoom = item.1 }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(Self.zooms.first { $0.1 == zoom }?.0 ?? "Fit")
-                            .font(.system(size: 11.5, weight: .medium))
-                        Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold))
-                    }
-                    .foregroundStyle(Theme.textDim)
-                    .padding(.horizontal, 8)
-                    .frame(height: 24)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.field))
-                    .contentShape(Rectangle())
-                }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Viewer zoom")
-                IconButton(symbol: model.viewerOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                           size: 28, help: model.viewerOnly ? "Exit Full Screen (F or Esc)" : "Full Screen Viewer (F)") {
-                    model.toggleViewerFullScreen()
-                }
             }
-            HStack(alignment: .center, spacing: 4) {
-                IconButton(symbol: "backward.end.fill", size: 32, help: "Previous Edit (↑ or ⇧←)") { model.jumpToEdit(forward: false) }
-                IconButton(symbol: "backward.frame.fill", size: 32, help: "Back One Frame (←)") { model.step(frames: -1) }
-                PlayButton(playing: model.isPlaying) { model.togglePlay() }
-                    .padding(.horizontal, 10)
-                IconButton(symbol: "forward.frame.fill", size: 32, help: "Forward One Frame (→)") { model.step(frames: 1) }
-                IconButton(symbol: "forward.end.fill", size: 32, help: "Next Edit (↓ or ⇧→)") { model.jumpToEdit(forward: true) }
+            Menu {
+                ForEach(Self.zooms, id: \.0) { item in
+                    Button(item.0) { zoom = item.1 }
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Text(Self.zooms.first { $0.1 == zoom }?.0 ?? "Fit")
+                        .font(.system(size: 11, weight: .medium))
+                    Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold))
+                }
+                .foregroundStyle(Theme.textDim)
+                .padding(.horizontal, 7)
+                .frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.field))
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Viewer zoom")
+            IconButton(symbol: model.viewerOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                       size: 26, help: model.viewerOnly ? "Exit Full Screen (F or Esc)" : "Full Screen Viewer (F)") {
+                model.toggleViewerFullScreen()
             }
         }
-        .padding(.horizontal, 16)
-        .frame(height: 76)
+        .fixedSize()
     }
 }
 

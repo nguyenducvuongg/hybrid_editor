@@ -3,7 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 struct InspectorView: View {
-    static let width: CGFloat = 320
+    static let width: CGFloat = 300
 
     @ObservedObject var model: EditorModel
     /// For saying when the speech language can't be heard (the captions section).

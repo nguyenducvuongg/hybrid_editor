@@ -519,7 +519,23 @@ struct EditroomApp: App {
                 Toggle("Skimming", isOn: bind(\.skimming)).keyboardShortcut(keys.menu(.skimming))
                 Toggle("Audio Scrubbing", isOn: bind(\.audioScrub)).keyboardShortcut(keys.menu(.audioScrubbing))
                 Divider()
-                Button("Hybrid AI") { PanelLayout.shared.showAgentChat.toggle() }.keyboardShortcut("l", modifiers: .command)
+                Toggle("Library", isOn: Binding(
+                    get: { PanelLayout.shared.showLibrary },
+                    set: { PanelLayout.shared.showLibrary = $0 }
+                )).keyboardShortcut("1", modifiers: .command)
+                Toggle("Inspector", isOn: Binding(
+                    get: { PanelLayout.shared.showInspector },
+                    set: { PanelLayout.shared.showInspector = $0 }
+                )).keyboardShortcut("2", modifiers: .command)
+                Toggle("Hybrid AI", isOn: Binding(
+                    get: { PanelLayout.shared.showAgentChat },
+                    set: { on in
+                        if on != PanelLayout.shared.showAgentChat {
+                            let w = NSApp.keyWindow?.frame.width ?? 0
+                            PanelLayout.shared.toggleAgentChat(windowWidth: w)
+                        }
+                    }
+                )).keyboardShortcut("l", modifiers: .command)
             }
             CommandGroup(before: .windowArrangement) {
                 Button("Show Previous Tab") { workspace.selectPrevious() }.keyboardShortcut(keys.menu(.previousTab))

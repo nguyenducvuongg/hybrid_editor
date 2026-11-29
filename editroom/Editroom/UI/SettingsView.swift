@@ -31,6 +31,18 @@ struct SettingsView: View {
         }
     }
 
+    private struct SidebarGroup: Identifiable {
+        let id: String
+        let title: String
+        let tabs: [Tab]
+    }
+
+    private static let sidebarGroups: [SidebarGroup] = [
+        SidebarGroup(id: "editor", title: "Editor", tabs: [.general, .shortcuts]),
+        SidebarGroup(id: "ai", title: "AI & Ecosystem", tabs: [.magic, .skills, .plugins, .explore, .integrations]),
+        SidebarGroup(id: "app", title: "Application", tabs: [.updates]),
+    ]
+
     @AppStorage("settingsTab") private var tabKey = "shortcuts"
     @State private var hovered: Tab?
     /// A new theme rebuilds these views, so every colour is read again.
@@ -39,17 +51,33 @@ struct SettingsView: View {
     private var tab: Tab { tabKey == "appearance" ? .general : Tab.allCases.first { $0.key == tabKey } ?? .shortcuts }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Our own tab row, like a Mac app's Settings toolbar: icon over name, a soft backing on the
-            // chosen one (the native toolbar would draw it in the system accent colour).
-            HStack(spacing: 2) {
-                ForEach(Tab.allCases) { tabButton($0) }
-            }
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity)
-            Divider().overlay(Theme.stroke)
+        HStack(spacing: 0) {
+            // macOS System Settings / Xcode-style grouped sidebar: scales cleanly beyond 8 tabs.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Self.sidebarGroups) { group in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(group.title.uppercased())
+                                .font(Theme.label(9.5))
+                                .kerning(1.2)
+                                .foregroundStyle(Theme.textFaint)
+                                .padding(.horizontal, 10)
+                                .padding(.bottom, 3)
 
-            // Each tab is a page: its title is the first thing in it and scrolls away with the rest.
+                            ForEach(group.tabs) { item in
+                                sidebarButton(item)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 14)
+            }
+            .frame(width: 192)
+            .background(Theme.bg)
+
+            Hairline(vertical: true)
+
             VStack(alignment: .leading, spacing: 0) {
                 switch tab {
                 case .general: GeneralSettings()
@@ -63,27 +91,40 @@ struct SettingsView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Theme.panel)
         }
         .id(themes.look)
-        .frame(width: 760, height: 660)
+        .frame(width: 780, height: 620)
         .background(Theme.panel)
         .navigationTitle("Settings")
         .preferredColorScheme(Theme.scheme)
     }
 
-    private func tabButton(_ item: Tab) -> some View {
+    private func sidebarButton(_ item: Tab) -> some View {
         let selected = tab == item
         return Button { tabKey = item.key } label: {
-            VStack(spacing: 3) {
-                Image(systemName: item.symbol).font(.system(size: 20)).frame(width: 28, height: 26)
-                Text(item.rawValue).font(.system(size: 13))
+            HStack(spacing: 9) {
+                Image(systemName: item.symbol)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(selected ? Theme.accent : Theme.textDim)
+                    .frame(width: 20)
+                Text(item.rawValue)
+                    .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Theme.text : Theme.textDim)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
             }
-            .foregroundStyle(selected ? Theme.text : Theme.textDim)
             .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Theme.ink.opacity(selected ? 0.1 : hovered == item ? 0.05 : 0),
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(height: 30)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(selected ? Theme.raised : (hovered == item ? Theme.hover : .clear))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(selected ? Theme.stroke : .clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 ? item : (hovered == item ? nil : hovered) }

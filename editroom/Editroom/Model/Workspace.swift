@@ -164,14 +164,88 @@ final class Workspace: ObservableObject {
     }
 }
 
-/// The panels' sizes, the same in every tab.
+/// The panels' sizes and visibility, shared across tabs with responsive width clamping.
 @MainActor
 final class PanelLayout: ObservableObject {
     static let shared = PanelLayout()
+
+    struct ResolvedWidths {
+        let library: CGFloat
+        let inspector: CGFloat
+        let chat: CGFloat
+    }
+
     @Published var libraryWidth: CGFloat = 252
-    @Published var timelineHeight: CGFloat = 360
+    @Published var inspectorWidth: CGFloat = 300
+    @Published var timelineHeight: CGFloat = 340
+    @Published var agentChatWidth: CGFloat = 360
+
+    @Published var showLibrary: Bool = UserDefaults.standard.object(forKey: "showLibrary") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showLibrary, forKey: "showLibrary") }
+    }
+    @Published var showInspector: Bool = UserDefaults.standard.object(forKey: "showInspector") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showInspector, forKey: "showInspector") }
+    }
     @Published var showAgentChat: Bool = UserDefaults.standard.bool(forKey: "showAgentChat") {
         didSet { UserDefaults.standard.set(showAgentChat, forKey: "showAgentChat") }
     }
-    @Published var agentChatWidth: CGFloat = 360
+
+    /// Remembers if Inspector was auto-collapsed when opening Hybrid AI on a narrow window.
+    private var autoCollapsedInspector = false
+
+    func toggleAgentChat(windowWidth: CGFloat = 0) {
+        if showAgentChat {
+            showAgentChat = false
+            if autoCollapsedInspector {
+                showInspector = true
+                autoCollapsedInspector = false
+            }
+        } else {
+            if windowWidth > 0, windowWidth < 1320, showInspector {
+                showInspector = false
+                autoCollapsedInspector = true
+            } else {
+                autoCollapsedInspector = false
+            }
+            showAgentChat = true
+        }
+    }
+
+    /// Computes safe pane widths so PreviewView keeps at least `minPreview` points whenever possible.
+    func resolvedWidths(for totalWidth: CGFloat, minPreview: CGFloat = 380) -> ResolvedWidths {
+        let libWanted = showLibrary ? min(440, max(190, libraryWidth)) : 0
+        let inspWanted = showInspector ? min(380, max(250, inspectorWidth)) : 0
+        let chatWanted = showAgentChat ? min(520, max(300, agentChatWidth)) : 0
+
+        let dividerCount = (showLibrary ? 1 : 0) + (showInspector ? 1 : 0) + (showAgentChat ? 1 : 0)
+        let budget = max(0, totalWidth - minPreview - CGFloat(dividerCount))
+        let totalWanted = libWanted + inspWanted + chatWanted
+
+        guard totalWanted > budget, totalWanted > 0 else {
+            return ResolvedWidths(library: libWanted, inspector: inspWanted, chat: chatWanted)
+        }
+
+        let libMin: CGFloat = showLibrary ? 180 : 0
+        let inspMin: CGFloat = showInspector ? 240 : 0
+        let chatMin: CGFloat = showAgentChat ? 290 : 0
+        let totalMin = libMin + inspMin + chatMin
+
+        if budget <= totalMin {
+            let scale = totalMin > 0 ? min(1, budget / totalMin) : 0
+            return ResolvedWidths(
+                library: (libMin * scale).rounded(.down),
+                inspector: (inspMin * scale).rounded(.down),
+                chat: (chatMin * scale).rounded(.down)
+            )
+        }
+
+        let extraBudget = budget - totalMin
+        let extraWanted = totalWanted - totalMin
+        let ratio = extraWanted > 0 ? extraBudget / extraWanted : 0
+        return ResolvedWidths(
+            library: (libMin + (libWanted - libMin) * ratio).rounded(.down),
+            inspector: (inspMin + (inspWanted - inspMin) * ratio).rounded(.down),
+            chat: (chatMin + (chatWanted - chatMin) * ratio).rounded(.down)
+        )
+    }
 }

@@ -64,32 +64,17 @@ struct BRollBrowserView: View {
     @State private var thumbs: [String: NSImage] = [:]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(totalSegments > 0 ? Color(hex: 0x39B54A) : Theme.textFaint)
-                        .frame(width: 6, height: 6)
-                    Text("\(totalFiles) files · \(totalSegments) segs")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(totalSegments > 0 ? Theme.text : Theme.textFaint)
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    indexStatsPill
+                    Spacer(minLength: 4)
+                    indexActionButtons
                 }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Capsule().fill(Theme.field))
-                .overlay(Capsule().strokeBorder(Theme.stroke))
-
-                Spacer()
-
-                if !lastFolderPath.isEmpty, !indexing {
-                    IconButton(symbol: "arrow.clockwise", size: 24, help: "Re-index \(URL(fileURLWithPath: lastFolderPath).lastPathComponent)") {
-                        startIndexing(folder: URL(fileURLWithPath: lastFolderPath, isDirectory: true))
-                    }
+                VStack(alignment: .leading, spacing: 6) {
+                    indexStatsPill
+                    indexActionButtons
                 }
-                PillButton(title: indexing ? "Indexing…" : "Index Folder…", prominent: totalSegments == 0) {
-                    pickFolderAndIndex()
-                }
-                .disabled(indexing)
             }
 
             HStack(spacing: 6) {
@@ -162,65 +147,103 @@ struct BRollBrowserView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.bottom, 12)
         .onAppear { reloadHits() }
+    }
+
+    private var indexStatsPill: some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(totalSegments > 0 ? Color(hex: 0x39B54A) : Theme.textFaint)
+                .frame(width: 6, height: 6)
+            Text("\(totalFiles) files · \(totalSegments) segs")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(totalSegments > 0 ? Theme.text : Theme.textFaint)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Theme.field))
+        .overlay(Capsule().strokeBorder(Theme.stroke))
+        .fixedSize()
+    }
+
+    private var indexActionButtons: some View {
+        HStack(spacing: 5) {
+            if !lastFolderPath.isEmpty, !indexing {
+                IconButton(symbol: "arrow.clockwise", size: 24, help: "Re-index \(URL(fileURLWithPath: lastFolderPath).lastPathComponent)") {
+                    startIndexing(folder: URL(fileURLWithPath: lastFolderPath, isDirectory: true))
+                }
+            }
+            PillButton(title: indexing ? "Indexing…" : "Index Folder…", prominent: totalSegments == 0) {
+                pickFolderAndIndex()
+            }
+            .disabled(indexing)
+        }
+        .fixedSize()
     }
 
     @ViewBuilder
     private func brollCard(_ hit: BRollSearchHit) -> some View {
         let key = hit.selfKey
-        HStack(spacing: 8) {
-            ZStack(alignment: .bottomTrailing) {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Theme.bg)
-                    .frame(width: 64, height: 36)
-                if let thumb = thumbs[key] {
-                    Image(nsImage: thumb)
-                        .resizable()
-                        .scaledToFill()
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .top, spacing: 8) {
+                ZStack(alignment: .bottomTrailing) {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Theme.bg)
                         .frame(width: 64, height: 36)
-                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                } else {
-                    Image(systemName: "film")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.textFaint)
-                        .frame(width: 64, height: 36)
+                    if let thumb = thumbs[key] {
+                        Image(nsImage: thumb)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 64, height: 36)
+                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    } else {
+                        Image(systemName: "film")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.textFaint)
+                            .frame(width: 64, height: 36)
+                    }
+                    Text(String(format: "%.0f–%.0fs", hit.startSec, hit.endSec))
+                        .font(Theme.mono(8.5))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 3)
+                        .padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.65)))
+                        .padding(2)
                 }
-                Text(String(format: "%.0f–%.0fs", hit.startSec, hit.endSec))
-                    .font(Theme.mono(8.5))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 3)
-                    .padding(.vertical, 1)
-                    .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.65)))
-                    .padding(2)
-            }
-            .task(id: key) {
-                guard thumbs[key] == nil,
-                      let tiff = await BRollThumbnailLoader.shared.thumbnailTIFF(for: hit),
-                      let ns = NSImage(data: tiff) else { return }
-                thumbs[key] = ns
+                .task(id: key) {
+                    guard thumbs[key] == nil,
+                          let tiff = await BRollThumbnailLoader.shared.thumbnailTIFF(for: hit),
+                          let ns = NSImage(data: tiff) else { return }
+                    thumbs[key] = ns
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hit.description.isEmpty ? hit.assetName : hit.description)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(2)
+                    let meta = ([hit.assetName] + hit.tags.prefix(3)).joined(separator: " · ")
+                    Text(meta)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(Theme.textFaint)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(hit.description.isEmpty ? hit.assetName : hit.description)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(2)
-                let meta = ([hit.assetName] + hit.tags.prefix(3)).joined(separator: " · ")
-                Text(meta)
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(Theme.textFaint)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            if insertingKey == key {
-                ProgressView().controlSize(.small).scaleEffect(0.65)
-            } else {
-                PillButton(title: "Add V2", prominent: true) { insertHitOnV2(hit) }
+            HStack {
+                Spacer(minLength: 0)
+                if insertingKey == key {
+                    ProgressView().controlSize(.small).scaleEffect(0.65)
+                } else {
+                    PillButton(title: "Add V2", prominent: true) { insertHitOnV2(hit) }
+                }
             }
         }
-        .padding(7)
+        .padding(8)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.field))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.stroke))
     }

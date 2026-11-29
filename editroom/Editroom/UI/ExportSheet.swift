@@ -52,8 +52,13 @@ struct ExportSheet: View {
                 .foregroundStyle(SheetStyle.text)
                 .padding(.bottom, 16)
 
-            HStack(alignment: .center, spacing: 20) {
-                form.frame(width: 284)
+            HStack(alignment: .top, spacing: 20) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    form
+                        .padding(.vertical, 2)
+                }
+                .frame(width: 288)
+                .frame(maxHeight: 460)
                 Rectangle().fill(SheetStyle.divider).frame(width: 1)
                 summaryColumn.frame(width: Self.previewWidth)
             }

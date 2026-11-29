@@ -79,6 +79,7 @@ struct AgentChatPanel: View {
     @State private var input = ""
     @State private var quickCutInput = ""
     @State private var errorBanner: String?
+    @FocusState private var composerFocused: Bool
 
     private var projectKey: String { model.leaseProjectKey }
 
@@ -100,17 +101,15 @@ struct AgentChatPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             headerBar
-            Divider().overlay(Theme.stroke)
-            modePickerBar
-            Divider().overlay(Theme.stroke)
+            Hairline()
 
             if mode == .agent {
                 providerConnectionBar
-                Divider().overlay(Theme.stroke)
+                Hairline()
                 messagesArea
                 if comfyProgress.state.isRunning { comfyProgressStrip }
                 if let errorBanner { errorStrip(errorBanner) }
-                Divider().overlay(Theme.stroke)
+                Hairline()
                 composerArea
             } else {
                 quickCutView
@@ -132,19 +131,36 @@ struct AgentChatPanel: View {
         }
     }
 
-    // MARK: - Header & Mode Switcher
+    // MARK: - Unified Compact Header + Mode Switcher
 
     private var headerBar: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
-                Text("Hybrid AI")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
+        HStack(spacing: 6) {
+            HStack(spacing: 2) {
+                ForEach(StudioMode.allCases) { item in
+                    let selected = mode == item
+                    Button { mode = item } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: item == .agent ? "sparkles" : "wand.and.sparkles")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(selected ? Theme.accent : Theme.textFaint)
+                            Text(item.rawValue)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(selected ? Theme.text : Theme.textDim)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(height: 24)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(selected ? Theme.raised : .clear))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(selected ? Theme.stroke : .clear))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.bg))
+            .fixedSize()
+
             Spacer(minLength: 4)
 
             if mode == .agent {
@@ -158,6 +174,7 @@ struct AgentChatPanel: View {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.textDim)
+                        .frame(width: 22, height: 22)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
@@ -173,38 +190,11 @@ struct AgentChatPanel: View {
                 openSettings()
             }
             IconButton(symbol: "xmark", size: 22, help: "Hide Hybrid AI (⌘L)") {
-                PanelLayout.shared.showAgentChat = false
+                PanelLayout.shared.toggleAgentChat()
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .frame(height: 44)
-    }
-
-    private var modePickerBar: some View {
-        HStack(spacing: 3) {
-            ForEach(StudioMode.allCases) { item in
-                let selected = mode == item
-                Button { mode = item } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: item == .agent ? "sparkles" : "wand.and.sparkles")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text(item.rawValue)
-                            .font(.system(size: 11.5, weight: .semibold))
-                    }
-                    .foregroundStyle(selected ? Theme.text : Theme.textDim)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 26)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(selected ? Theme.raised : .clear))
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(selected ? Theme.stroke : .clear))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.bg))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
     }
 
     // MARK: - Provider & MCP Status Strip
@@ -299,6 +289,14 @@ struct AgentChatPanel: View {
 
     // MARK: - Messages & Empty State
 
+    private func markdownText(_ raw: String) -> Text {
+        let opts = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        if let attr = try? AttributedString(markdown: raw, options: opts) {
+            return Text(attr)
+        }
+        return Text(raw)
+    }
+
     private var messagesArea: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -322,8 +320,8 @@ struct AgentChatPanel: View {
                                     .foregroundStyle(Theme.textDim)
                             }
                             if !chatStore.streamingText.isEmpty {
-                                Text(chatStore.streamingText)
-                                    .font(.system(size: 12))
+                                markdownText(chatStore.streamingText)
+                                    .font(.system(size: 12.5))
                                     .foregroundStyle(Theme.text)
                                     .textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -331,8 +329,8 @@ struct AgentChatPanel: View {
                         }
                         .padding(11)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.field))
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.stroke))
+                        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Theme.field))
+                        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.accent.opacity(0.28)))
                         .id("live-status")
                     }
                 }
@@ -340,7 +338,17 @@ struct AgentChatPanel: View {
             }
             .onChange(of: activeThread?.messages.count ?? 0) { _, _ in
                 if let last = activeThread?.messages.last?.id {
-                    withAnimation { proxy.scrollTo(last, anchor: .bottom) }
+                    withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo(last, anchor: .bottom) }
+                }
+            }
+            .onChange(of: chatStore.isRunning) { _, running in
+                if running {
+                    withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo("live-status", anchor: .bottom) }
+                }
+            }
+            .onChange(of: chatStore.streamingText.count) { _, _ in
+                if chatStore.isRunning {
+                    proxy.scrollTo("live-status", anchor: .bottom)
                 }
             }
         }
@@ -363,6 +371,7 @@ struct AgentChatPanel: View {
                             selectedSkills.insert(slug)
                         }
                         input = wf.prompt
+                        composerFocused = true
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: wf.icon)
@@ -463,82 +472,106 @@ struct AgentChatPanel: View {
         return "Connect Antigravity 2.0 to register Hybrid Editor in ~/.gemini/config and ~/.gemini/antigravity."
     }
 
+    @ViewBuilder
     private func messageRow(_ msg: ChatMessage) -> some View {
         let isUser = msg.role == .user
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                if !isUser {
+        if isUser {
+            HStack(spacing: 0) {
+                Spacer(minLength: 28)
+                VStack(alignment: .trailing, spacing: 5) {
+                    if !msg.skillSlugs.isEmpty {
+                        Text(msg.skillSlugs.map { "/\($0)" }.joined(separator: " "))
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundStyle(Theme.accent)
+                    }
+                    if !msg.text.isEmpty {
+                        Text(msg.text)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Theme.text)
+                            .textSelection(.enabled)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.accent.opacity(0.15)))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.accent.opacity(0.32)))
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 5) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(Theme.accent)
-                }
-                Text(isUser ? "You" : "Hybrid AI")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(isUser ? Theme.accent : Theme.textDim)
-                if !msg.skillSlugs.isEmpty {
-                    Spacer()
-                    Text(msg.skillSlugs.map { "/\($0)" }.joined(separator: " "))
-                        .font(.system(size: 9.5, design: .monospaced))
-                        .foregroundStyle(Theme.textFaint)
-                }
-            }
-
-            if !msg.text.isEmpty {
-                Text(msg.text)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.text)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if !msg.toolEvents.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 5) {
-                        ForEach(msg.toolEvents) { ev in
-                            HStack(spacing: 3) {
-                                Image(systemName: ev.succeeded ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                    .font(.system(size: 9.5))
-                                    .foregroundStyle(ev.succeeded ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C))
-                                Text(ev.toolName)
-                                    .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(Theme.textDim)
-                            }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Theme.bg))
-                        }
-                    }
-                }
-            }
-
-            if let link = msg.turnLink {
-                HStack(spacing: 8) {
-                    Text("Turn rev #\(link.revisionAfterCommit) · \(link.affectedClipIds.count) clips")
-                        .font(.system(size: 10.5))
+                    Text("Hybrid AI")
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Theme.textDim)
-                    Spacer()
-                    if link.reverted {
-                        Text("Reverted")
-                            .font(.system(size: 10.5, weight: .medium))
+                    if !msg.skillSlugs.isEmpty {
+                        Spacer()
+                        Text(msg.skillSlugs.map { "/\($0)" }.joined(separator: " "))
+                            .font(.system(size: 9.5, design: .monospaced))
                             .foregroundStyle(Theme.textFaint)
-                    } else if let tid = activeThread?.id {
-                        Button("Undo Turn") {
-                            _ = chatStore.revertTurn(messageId: msg.id, in: tid, on: model)
-                        }
-                        .controlSize(.mini)
-                        .disabled(model.topUndoTurn?.turnId != link.turnId)
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Theme.raised))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.stroke))
+
+                if !msg.text.isEmpty {
+                    markdownText(msg.text)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.text)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if !msg.toolEvents.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(msg.toolEvents) { ev in
+                                HStack(spacing: 3) {
+                                    Image(systemName: ev.succeeded ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                        .font(.system(size: 9.5))
+                                        .foregroundStyle(ev.succeeded ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C))
+                                    Text(ev.toolName)
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(Theme.textDim)
+                                }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(Theme.bg))
+                            }
+                        }
+                    }
+                }
+
+                if let link = msg.turnLink {
+                    HStack(spacing: 8) {
+                        Text("Turn rev #\(link.revisionAfterCommit) · \(link.affectedClipIds.count) clips")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.textDim)
+                            .lineLimit(1)
+                        Spacer()
+                        if link.reverted {
+                            Text("Reverted")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(Theme.textFaint)
+                        } else if let tid = activeThread?.id {
+                            Button("Undo Turn") {
+                                _ = chatStore.revertTurn(messageId: msg.id, in: tid, on: model)
+                            }
+                            .controlSize(.mini)
+                            .disabled(model.topUndoTurn?.turnId != link.turnId)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.raised))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.stroke))
+                }
             }
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Theme.field))
+            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.stroke))
         }
-        .padding(11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(isUser ? Theme.raised : Theme.field))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.stroke))
     }
 
     private var comfyProgressStrip: some View {
@@ -621,49 +654,52 @@ struct AgentChatPanel: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1...5)
+                    .focused($composerFocused)
                     .onSubmit { sendPrompt() }
 
-                HStack(spacing: 6) {
-                    Menu {
-                        if skills.skills.isEmpty {
-                            Text("No skills installed")
-                        } else {
-                            ForEach(skills.skills) { skill in
-                                let active = selectedSkills.contains(skill.id)
-                                Button {
-                                    if active { selectedSkills.remove(skill.id) } else { selectedSkills.insert(skill.id) }
-                                } label: {
-                                    HStack {
-                                        Text("/\(skill.id) — \(skill.name)")
-                                        if active { Image(systemName: "checkmark") }
+                HStack(spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            Menu {
+                                if skills.skills.isEmpty {
+                                    Text("No skills installed")
+                                } else {
+                                    ForEach(skills.skills) { skill in
+                                        let active = selectedSkills.contains(skill.id)
+                                        Button {
+                                            if active { selectedSkills.remove(skill.id) } else { selectedSkills.insert(skill.id) }
+                                        } label: {
+                                            HStack {
+                                                Text("/\(skill.id) — \(skill.name)")
+                                                if active { Image(systemName: "checkmark") }
+                                            }
+                                        }
                                     }
                                 }
+                                Divider()
+                                Button("Manage Skills…") {
+                                    UserDefaults.standard.set("skills", forKey: "settingsTab")
+                                    openSettings()
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "book.closed").font(.system(size: 9.5, weight: .semibold))
+                                    Text(selectedSkills.isEmpty ? "Skills" : "Skills (\(selectedSkills.count))")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                }
+                                .foregroundStyle(selectedSkills.isEmpty ? Theme.textDim : Theme.text)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(selectedSkills.isEmpty ? Theme.raised : Theme.accent.opacity(0.22)))
+                                .overlay(Capsule().strokeBorder(selectedSkills.isEmpty ? Theme.stroke : Theme.accent.opacity(0.5)))
                             }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
+
+                            quickInsert("@playhead")
+                            quickInsert("@selected")
                         }
-                        Divider()
-                        Button("Manage Skills…") {
-                            UserDefaults.standard.set("skills", forKey: "settingsTab")
-                            openSettings()
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "book.closed").font(.system(size: 9.5, weight: .semibold))
-                            Text(selectedSkills.isEmpty ? "Skills" : "Skills (\(selectedSkills.count))")
-                                .font(.system(size: 10.5, weight: .medium))
-                        }
-                        .foregroundStyle(selectedSkills.isEmpty ? Theme.textDim : Theme.text)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(selectedSkills.isEmpty ? Theme.raised : Theme.accent.opacity(0.22)))
-                        .overlay(Capsule().strokeBorder(selectedSkills.isEmpty ? Theme.stroke : Theme.accent.opacity(0.5)))
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-
-                    quickInsert("@playhead")
-                    quickInsert("@selected")
-
-                    Spacer(minLength: 4)
 
                     if chatStore.isRunning {
                         Button { chatStore.cancelActiveTurn() } label: {
@@ -682,13 +718,13 @@ struct AgentChatPanel: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(empty)
-                        .help("Send prompt")
+                        .help("Send prompt (Return)")
                     }
                 }
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.field))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.stroke))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(composerFocused ? Theme.accent.opacity(0.5) : Theme.stroke))
         }
         .padding(12)
     }

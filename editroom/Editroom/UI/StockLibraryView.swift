@@ -32,19 +32,31 @@ struct StockLibraryView: View {
     private var anyConfigured: Bool { hasPexelsKey || hasPixabayKey || stock.customProvidersForTests != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
+            // Custom dark-mode kind toggle + status indicators (fits cleanly down to 190pt width)
+            HStack(spacing: 2) {
+                ForEach(StockMediaKind.allCases) { item in
+                    let selected = kind == item
+                    Button { kind = item } label: {
+                        Text(item.rawValue)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(selected ? Theme.text : Theme.textDim)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 22)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(selected ? Theme.raised : .clear))
+                            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(selected ? Theme.stroke : .clear))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.bg))
+
             HStack(spacing: 6) {
                 providerPill("Pexels", active: hasPexelsKey)
                 providerPill("Pixabay", active: hasPixabayKey)
-                Spacer()
-                Picker("", selection: $kind) {
-                    ForEach(StockMediaKind.allCases) { item in
-                        Text(item.rawValue).tag(item)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(width: 120)
+                Spacer(minLength: 0)
             }
 
             HStack(spacing: 6) {
@@ -118,37 +130,42 @@ struct StockLibraryView: View {
                 ScrollView {
                     LazyVStack(spacing: 8) {
                         ForEach(stock.lastResults) { item in
-                            HStack(spacing: 8) {
-                                stockThumbnail(for: item)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.title)
-                                        .font(.system(size: 11.5, weight: .medium))
-                                        .foregroundStyle(Theme.text)
-                                        .lineLimit(1)
-                                    Text("\(item.provider) · \(item.width)x\(item.height)\(item.durationSeconds.map { String(format: " · %.1fs", $0) } ?? "")")
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(Theme.textFaint)
+                            VStack(alignment: .leading, spacing: 7) {
+                                HStack(alignment: .top, spacing: 8) {
+                                    stockThumbnail(for: item)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.title)
+                                            .font(.system(size: 11.5, weight: .medium))
+                                            .foregroundStyle(Theme.text)
+                                            .lineLimit(2)
+                                        Text("\(item.provider) · \(item.width)×\(item.height)\(item.durationSeconds.map { String(format: " · %.1fs", $0) } ?? "")")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(Theme.textFaint)
+                                            .lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 }
-                                Spacer()
-                                if importingId == item.id {
-                                    ProgressView().controlSize(.small).scaleEffect(0.65)
-                                } else {
-                                    HStack(spacing: 4) {
+
+                                HStack(spacing: 6) {
+                                    Spacer(minLength: 0)
+                                    if importingId == item.id {
+                                        ProgressView().controlSize(.small).scaleEffect(0.65)
+                                    } else {
                                         PillButton(title: "Import", prominent: false) { importItem(item, placeOnV2: false) }
                                         PillButton(title: "Add V2", prominent: true) { importItem(item, placeOnV2: true) }
                                     }
                                 }
                             }
                             .padding(8)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.field))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.stroke))
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.field))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.stroke))
                         }
                     }
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.bottom, 12)
         .id(themes.look)
     }
