@@ -137,7 +137,7 @@ final class Transcripts: ObservableObject {
         let chosen = chosenLanguage
         let target = chosen.isEmpty ? Locale.current : Locale(identifier: chosen)
         let name = Locale.current.localizedString(forLanguageCode: target.language.languageCode?.identifier ?? "") ?? target.identifier
-        #if canImport(Speech)
+        #if canImport(Speech) && compiler(>=6.2)
         if #available(macOS 26, *) {
             return (await SpeechTranscriber.supportedLocale(equivalentTo: target), name)
         }
@@ -147,7 +147,7 @@ final class Transcripts: ObservableObject {
 
     /// The languages this Mac can hear, for Settings.
     nonisolated static func supportedLanguages() async -> [Locale] {
-        #if canImport(Speech)
+        #if canImport(Speech) && compiler(>=6.2)
         if #available(macOS 26, *) { return await SpeechTranscriber.supportedLocales }
         #endif
         return []
@@ -315,7 +315,7 @@ final class Transcripts: ObservableObject {
                 return .heard(t)
             }
         }
-        #if canImport(Speech)
+        #if canImport(Speech) && compiler(>=6.2)
         if #available(macOS 26, *) {
             let language = await resolve()
             guard let locale = language.locale else { return .unsupported(language.name) }
@@ -326,7 +326,7 @@ final class Transcripts: ObservableObject {
     }
 }
 
-#if canImport(Speech)
+#if canImport(Speech) && compiler(>=6.2)
 @available(macOS 26, *)
 private enum SpeechReader {
     static func read(_ url: URL, locale: Locale) async throws -> Transcript? {

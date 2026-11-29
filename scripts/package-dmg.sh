@@ -1,11 +1,12 @@
 #!/bin/zsh
-# Packages Editroom.app into a verified macOS DMG, computes SHA-256, and emits Sparkle appcast.xml.
+# Packages Hybrid Editor.app into a verified macOS DMG, computes SHA-256, and emits Sparkle appcast.xml.
 # Works locally on Apple Silicon and in GitHub Actions macos-15 without requiring Developer ID keys.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT_DIR/editroom/Editroom.xcodeproj"
-APP_NAME="Editroom"
+SCHEME_NAME="Editroom"
+APP_BUNDLE="Hybrid Editor.app"
 APP_PATH=""
 OUT_DIR="$ROOT_DIR/dist"
 REPO="${GITHUB_REPOSITORY:-nguyenducvuongg/hybrid_editor}"
@@ -25,29 +26,29 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-settings="$(xcodebuild -project "$PROJECT" -scheme "$APP_NAME" -configuration Release -showBuildSettings 2>/dev/null || true)"
+settings="$(xcodebuild -project "$PROJECT" -scheme "$SCHEME_NAME" -configuration Release -showBuildSettings 2>/dev/null || true)"
 if [[ -z "$VERSION" ]]; then
   VERSION="$(print -r -- "$settings" | awk -F' = ' '/ MARKETING_VERSION = /{print $2; exit}' | tr -d ' ')"
-  VERSION="${VERSION:-2.0.0}"
+  VERSION="${VERSION:-2.0.1}"
 fi
 if [[ -z "$BUILD_NUM" ]]; then
   BUILD_NUM="$(print -r -- "$settings" | awk -F' = ' '/ CURRENT_PROJECT_VERSION = /{print $2; exit}' | tr -d ' ')"
-  BUILD_NUM="${BUILD_NUM:-20}"
+  BUILD_NUM="${BUILD_NUM:-21}"
 fi
 
-WORK="$(mktemp -d /tmp/editroom_dmg_XXXXXX)"
+WORK="$(mktemp -d /tmp/hybrid_editor_dmg_XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 
 if [[ -z "$APP_PATH" ]]; then
   if [[ "$SKIP_BUILD" -eq 1 ]]; then
-    echo "--skip-build requires --app <path/to/Editroom.app>" >&2
+    echo "--skip-build requires --app <path/to/Hybrid Editor.app>" >&2
     exit 1
   fi
   DD="$WORK/DerivedData"
-  echo "==> Building Release $APP_NAME ($VERSION build $BUILD_NUM)..."
-  xcodebuild -project "$PROJECT" -scheme "$APP_NAME" -configuration Release \
+  echo "==> Building Release $APP_BUNDLE ($VERSION build $BUILD_NUM)..."
+  xcodebuild -project "$PROJECT" -scheme "$SCHEME_NAME" -configuration Release \
     -derivedDataPath "$DD" CODE_SIGN_IDENTITY="${CODESIGN_IDENTITY:--}" CODE_SIGNING_REQUIRED=NO build
-  APP_PATH="$DD/Build/Products/Release/$APP_NAME.app"
+  APP_PATH="$DD/Build/Products/Release/$APP_BUNDLE"
 fi
 
 if [[ ! -d "$APP_PATH" ]]; then
@@ -58,7 +59,7 @@ fi
 mkdir -p "$OUT_DIR"
 STAGE="$WORK/stage"
 mkdir -p "$STAGE"
-cp -R "$APP_PATH" "$STAGE/$APP_NAME.app"
+cp -R "$APP_PATH" "$STAGE/$APP_BUNDLE"
 ln -s /Applications "$STAGE/Applications"
 
 DMG_NAME="Hybrid-Editor-$VERSION.dmg"

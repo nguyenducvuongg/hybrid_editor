@@ -222,15 +222,22 @@ final class AgentConnect: ObservableObject {
     /// A small script that starts Editroom's connection program, finding Editroom even if it has moved.
     /// `from` tells Editroom which app is calling (so a disconnected one can be turned away).
     static func launcherScript(from: String = "") -> String {
-        let binary = Bundle.main.executableURL?.path ?? "/Applications/Editroom.app/Contents/MacOS/Editroom"
+        let binary = Bundle.main.executableURL?.path ?? "/Applications/Hybrid Editor.app/Contents/MacOS/Hybrid Editor"
         return """
         #!/bin/sh
-        # Starts Editroom's connection for AI apps (Claude, ChatGPT's Codex).
+        # Starts Hybrid Editor's MCP bridge for AI apps.
         app=\(shellQuote(binary))
         if [ ! -x "$app" ]; then
           found=$(/usr/bin/mdfind 'kMDItemCFBundleIdentifier == "\(editroomBundleID)"' | /usr/bin/head -n 1)
-          [ -n "$found" ] && app="$found/Contents/MacOS/Editroom"
+          if [ -n "$found" ]; then
+            if [ -x "$found/Contents/MacOS/Hybrid Editor" ]; then
+              app="$found/Contents/MacOS/Hybrid Editor"
+            elif [ -x "$found/Contents/MacOS/Editroom" ]; then
+              app="$found/Contents/MacOS/Editroom"
+            fi
+          fi
         fi
+        [ -x "$app" ] || app="/Applications/Hybrid Editor.app/Contents/MacOS/Hybrid Editor"
         [ -x "$app" ] || app="/Applications/Editroom.app/Contents/MacOS/Editroom"
         exec "$app" --mcp\(from.isEmpty ? "" : " --from \(from)")
 

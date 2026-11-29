@@ -243,8 +243,8 @@ enum EcosystemV20Test {
                 let appcastURL = repoRoot.appendingPathComponent("editroom/appcast.xml")
                 let xml = try XMLDocument(contentsOf: appcastURL, options: [])
                 let xmlText = xml.xmlString
-                guard xmlText.contains("nguyenducvuongg/hybrid_editor"), xmlText.contains("2.0.0") else {
-                    return fail("D4", "editroom/appcast.xml missing 2.0.0 or repo URL")
+                guard xmlText.contains("nguyenducvuongg/hybrid_editor"), xmlText.contains("2.0.1") else {
+                    return fail("D4", "editroom/appcast.xml missing 2.0.1 or repo URL")
                 }
 
                 let ciPath = repoRoot.appendingPathComponent(".github/workflows/ci.yml")
@@ -270,7 +270,7 @@ enum EcosystemV20Test {
         do {
             let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
             let bld = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-            guard ver == "2.0.0", bld == "20" else {
+            guard ver == "2.0.1", bld == "21" else {
                 return fail("D5", "Unexpected bundle version: \(ver) (\(bld))")
             }
             Updates.shared.start()

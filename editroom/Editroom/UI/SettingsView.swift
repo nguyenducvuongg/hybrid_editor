@@ -730,7 +730,7 @@ private struct OwnAgentRow: View {
     @State private var copied = false
 
     private var prompt: String {
-        let launcher = Bundle.main.executablePath ?? "/Applications/Editroom.app/Contents/MacOS/Editroom"
+        let launcher = Bundle.main.executablePath ?? "/Applications/Hybrid Editor.app/Contents/MacOS/Hybrid Editor"
         return """
         Connect to Hybrid Editor, the video editor on my Mac, and edit only through its MCP tools (never screenshots or clicks). \
         Its MCP server runs as the command "\(launcher)" with the argument --mcp (stdio; it opens Hybrid Editor when needed), \

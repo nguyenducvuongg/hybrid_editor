@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "CA0000000000000000000006"
-               BuildableName = "Editroom.app"
+               BuildableName = "Hybrid Editor.app"
                BlueprintName = "Editroom"
                ReferencedContainer = "container:Editroom.xcodeproj">
             </BuildableReference>
@@ -45,7 +45,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "CA0000000000000000000006"
-            BuildableName = "Editroom.app"
+            BuildableName = "Hybrid Editor.app"
             BlueprintName = "Editroom"
             ReferencedContainer = "container:Editroom.xcodeproj">
          </BuildableReference>
@@ -62,7 +62,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "CA0000000000000000000006"
-            BuildableName = "Editroom.app"
+            BuildableName = "Hybrid Editor.app"
             BlueprintName = "Editroom"
             ReferencedContainer = "container:Editroom.xcodeproj">
          </BuildableReference>

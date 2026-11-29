@@ -3,17 +3,17 @@
   <channel>
     <title>Hybrid Editor</title>
     <item>
-      <title>Version 2.0.0</title>
-      <pubDate>Sat, 28 Nov 2026 15:00:00 +0000</pubDate>
-      <sparkle:version>20</sparkle:version>
-      <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
+      <title>Version 2.0.1</title>
+      <pubDate>Sun, 29 Nov 2026 13:00:00 +0000</pubDate>
+      <sparkle:version>21</sparkle:version>
+      <sparkle:shortVersionString>2.0.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <link>https://github.com/nguyenducvuongg/hybrid_editor/releases/tag/v2.0.0</link>
-      <changes><![CDATA[v2.0.0 Hybrid AI Editor Release:
-- Vietnamese Creator Suite: Word-level Karaoke/CapCut captions, BGM auto-ducking, beat-sync cuts, visual B-Roll FTS5 browser.
-- Studio Engine: Apple Vision face-tracking Auto-Reframe (16:9 to 9:16/1:1/4:5), ComfyUI Workflow Gallery + live WebSocket progress.
-- Ecosystem: Settings > Explore community Skills & Plugins catalog and GitHub Actions macOS CI/CD + DMG packaging.]]></changes>
-      <enclosure url="https://github.com/nguyenducvuongg/hybrid_editor/releases/download/v2.0.0/Hybrid-Editor-2.0.0.dmg" length="0" type="application/octet-stream"/>
+      <link>https://github.com/nguyenducvuongg/hybrid_editor/releases/tag/v2.0.1</link>
+      <changes><![CDATA[v2.0.1 Hybrid Editor Release:
+- Level-1 Rebrand: Hybrid Editor.app bundle, dark-mode app icon, and 2-tab About Hybrid Editor window (Overview + Origin & Credits).
+- Upstream Sync (Editroom v1.1.3): Title Outline & Drop Shadow + Helvetica, playback viewer-ready & stall recovery, caption startup/focus fixes, Claude plan-mode fix.
+- CI/CD & Antigravity 2.0: Fixed Xcode 16 / macOS 15 SDK build compatibility for automatic GitHub Release DMG packaging, Antigravity 2.0 primary agent & unified Apple HIG AI Studio sidebar.]]></changes>
+      <enclosure url="https://github.com/nguyenducvuongg/hybrid_editor/releases/download/v2.0.1/Hybrid-Editor-2.0.1.dmg" length="0" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>

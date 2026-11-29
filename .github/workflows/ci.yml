@@ -19,7 +19,7 @@ jobs:
       - name: Install FFmpeg CLI fixture dependency
         run: brew install ffmpeg
 
-      - name: Build Editroom (Debug)
+      - name: Build Hybrid Editor (Debug)
         run: |
           xcodebuild \
             -project editroom/Editroom.xcodeproj \
@@ -32,7 +32,7 @@ jobs:
 
       - name: Run all 8 offline verification suites
         run: |
-          BIN="/tmp/hybrid_edit_ci_dd/Build/Products/Debug/Editroom.app/Contents/MacOS/Editroom"
+          BIN="/tmp/hybrid_edit_ci_dd/Build/Products/Debug/Hybrid Editor.app/Contents/MacOS/Hybrid Editor"
           OUT="/tmp/ci_suites_out"
           rm -rf "$OUT" && mkdir -p "$OUT/hyb" "$OUT/ext" "$OUT/media" "$OUT/smart" "$OUT/hard"
           HYBRID_EDIT_DATA_DIR="$OUT/d_hyb" "$BIN" --hybrid-test "$OUT/hyb"

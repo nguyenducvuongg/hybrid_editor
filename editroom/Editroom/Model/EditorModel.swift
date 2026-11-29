@@ -1151,7 +1151,18 @@ final class EditorModel: ObservableObject {
 
     // MARK: Transport
 
+    /// When the viewer last drew (its display link, every screen refresh while the window is on screen).
+    private var lastTick = 0.0
+    /// Space was pressed while the viewer wasn't drawing (the window just opening, say): the clock starts with
+    /// its next tick, so the picture and playhead start with it rather than jumping to catch up.
+    private var startOnTick = false
+
     func tick() {
+        lastTick = CACurrentMediaTime()
+        if startOnTick {
+            startOnTick = false
+            if isPlaying { engine.play() }
+        }
         if isPlaying {
             // Looping: the engine starts over on its own, with no pause, once it's ready to.
             engine.loopSpan = loop && project.duration > 0 ? loopSpan : nil
@@ -1328,12 +1339,20 @@ final class EditorModel: ObservableObject {
         }
         // Looping: the start is made ready to follow the end right away.
         engine.loopSpan = loop ? span : nil
-        engine.play()
+        // The window is on screen but the viewer hasn't drawn for a moment (it's only just starting): playing starts
+        // on its next frame instead of now. Hidden behind another app, it plays at once, as before.
+        let onScreen = NSApp.windows.contains { $0.identifier?.rawValue.hasPrefix("main") == true && $0.occlusionState.contains(.visible) }
+        if onScreen, CACurrentMediaTime() - lastTick > 0.1 {
+            startOnTick = true
+        } else {
+            engine.play()
+        }
         isPlaying = true
     }
 
     func pause() {
         guard isPlaying else { return }
+        startOnTick = false
         engine.pause()
         engine.loopSpan = nil
         isPlaying = false
@@ -2205,6 +2224,8 @@ final class EditorModel: ObservableObject {
         h.combine(project.captionedClips)
         h.combine(project.captionFixes)
         h.combine(transcriptVersion)
+        // Which of their files have loaded: a project just opened has none yet, and its captions come in as they do.
+        for c in project.captionedClips { h.combine(c.assetID.map { media.soundURL($0) != nil } ?? false) }
         let key = h.finalize()
         if let c = captionCache, c.key == key { return c.blocks }
         let blocks = CaptionLayout.blocks(project) { media.transcript($0.id) }
@@ -2435,10 +2456,10 @@ final class EditorModel: ObservableObject {
     /// pasting clears grades.
     @Published private(set) var copiedGrade: ColorGrade??
 
-    /// Selected clips that take a colour grade (everything but sound), on unlocked tracks.
+    /// Selected clips that take a colour grade (video and photos: not sound, titles or solids), on unlocked tracks.
     private var gradableSelection: [Clip] {
         let ids = project.unlocked(selection)
-        return project.clips.filter { ids.contains($0.id) && $0.kind != .audio }
+        return project.clips.filter { ids.contains($0.id) && ($0.kind == .video || $0.kind == .image) }
     }
 
     var canCopyGrade: Bool { gradableSelection.count == 1 }

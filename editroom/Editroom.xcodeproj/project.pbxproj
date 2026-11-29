@@ -26,7 +26,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		CA0000000000000000000001 /* Editroom.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Editroom.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		CA0000000000000000000001 /* Hybrid Editor.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Hybrid Editor.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		CA0000000000000000000101 /* Vendor/ffmpeg/ffmpeg */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; path = Vendor/ffmpeg/ffmpeg; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
@@ -62,7 +62,7 @@
 		CA0000000000000000000005 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				CA0000000000000000000001 /* Editroom.app */,
+				CA0000000000000000000001 /* Hybrid Editor.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -90,8 +90,8 @@
 			packageProductDependencies = (
 				CA0000000000000000000202 /* Sparkle */,
 			);
-			productName = Editroom;
-			productReference = CA0000000000000000000001 /* Editroom.app */;
+			productName = "Hybrid Editor";
+			productReference = CA0000000000000000000001 /* Hybrid Editor.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -214,7 +214,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
@@ -228,10 +228,10 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = local.hybrideditvid.Editroom;
 				PRODUCT_MODULE_NAME = Editroom;
-				PRODUCT_NAME = Editroom;
+				PRODUCT_NAME = "Hybrid Editor";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -246,7 +246,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
@@ -260,10 +260,10 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = local.hybrideditvid.Editroom;
 				PRODUCT_MODULE_NAME = Editroom;
-				PRODUCT_NAME = Editroom;
+				PRODUCT_NAME = "Hybrid Editor";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;

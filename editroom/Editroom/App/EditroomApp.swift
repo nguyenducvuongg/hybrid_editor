@@ -174,38 +174,193 @@ enum MenuCleanup {
     }
 }
 
-/// Editroom › About Editroom: the standard panel, with one quiet line of credits under the version.
+/// Hybrid Editor › About Hybrid Editor: custom 2-tab Apple HIG panel (Overview + Origin & Credits).
 enum AboutPanel {
+    @MainActor private static var window: NSWindow?
+
     @MainActor static func show() {
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        let base: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
-            .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
-        ]
-        let credits = NSMutableAttributedString()
-        func add(_ text: String, link: String? = nil) {
-            var attributes = base
-            if let link { attributes[.link] = URL(string: link) }
-            credits.append(NSAttributedString(string: text, attributes: attributes))
+        if let existing = window {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
         }
-        add("Uses ")
-        add("FFmpeg", link: "https://ffmpeg.org")
-        add(", licensed under the ")
-        add("LGPL 2.1", link: "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html")
-        NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationName: "Hybrid Editor",
-            .credits: credits,
-        ])
-        NSApp.activate()
-        // Links in the text's own colour (white in Dark, black in Light), underlined, not the system blue.
-        func textViews(_ view: NSView) -> [NSTextView] { view.subviews.flatMap { ($0 as? NSTextView).map { [$0] } ?? textViews($0) } }
-        for window in NSApp.windows {
-            for text in textViews(window.contentView ?? NSView()) where text.string == credits.string {
-                text.linkTextAttributes = [.foregroundColor: NSColor.labelColor, .underlineStyle: NSUnderlineStyle.single.rawValue,
-                                           .cursor: NSCursor.pointingHand]
+        let hosting = NSHostingController(rootView: AboutHybridEditorView())
+        let w = NSWindow(contentViewController: hosting)
+        w.title = "About Hybrid Editor"
+        w.styleMask = [.titled, .closable]
+        w.titlebarAppearsTransparent = true
+        w.isReleasedWhenClosed = false
+        w.backgroundColor = Theme.NS.panel
+        w.setContentSize(NSSize(width: 480, height: 420))
+        w.center()
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        window = w
+    }
+}
+
+struct AboutHybridEditorView: View {
+    enum Tab: String, CaseIterable, Identifiable {
+        case overview = "Overview"
+        case origin = "Origin & Credits"
+        var id: Self { self }
+    }
+
+    @State private var tab: Tab = .overview
+    @ObservedObject private var themes = ThemeStore.shared
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0.1"
+    }
+    private var build: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "21"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header
+            VStack(spacing: 8) {
+                if let icon = NSImage(named: "AppIcon") ?? NSApp?.applicationIconImage {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 68, height: 68)
+                }
+                Text("Hybrid Editor")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text("Version \(version) (Build \(build)) · Apple Silicon Native")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.textDim)
+            }
+            .padding(.top, 16)
+            .padding(.bottom, 14)
+
+            // 2-Tab Segmented Switcher
+            HStack(spacing: 3) {
+                ForEach(Tab.allCases) { item in
+                    let selected = tab == item
+                    Button { tab = item } label: {
+                        Text(item.rawValue)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(selected ? Theme.text : Theme.textDim)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 26)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(selected ? Theme.raised : .clear))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(selected ? Theme.stroke : .clear))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(3)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.bg))
+            .padding(.horizontal, 20)
+            .padding(.bottom, 12)
+
+            Divider().overlay(Theme.stroke)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if tab == .overview {
+                        overviewContent
+                    } else {
+                        originContent
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .frame(width: 480, height: 420)
+        .background(Theme.panel)
+        .preferredColorScheme(Theme.scheme)
+        .id(themes.look)
+    }
+
+    private var overviewContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Hybrid AI-native macOS video editor combining Apple Silicon AVFoundation/Metal performance with live multi-turn agent editing.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+
+            featureRow("sparkles", "Antigravity 2.0 & Hybrid AI Studio",
+                       "Unified Agent | Quick Cut sidebar (⌘L), local MCP server with transactional 1-step Undo (⌘Z), and multi-provider support.")
+            featureRow("captions.bubble", "Vietnamese Creator Suite",
+                       "Whisper Metal A-roll transcription, word-level Karaoke/CapCut captions, BGM auto-ducking, beat-sync cuts, and FTS5 B-Roll browser.")
+            featureRow("crop", "Studio Engine & ComfyUI",
+                       "Apple Vision face-tracking Auto-Reframe (16:9 → 9:16), ComfyUI Colab workflow gallery with realtime WebSocket progress, and free Stock search.")
+            featureRow("puzzlepiece.extension", "Extensible Ecosystem",
+                       "Installable SKILL.md workflows, 2-tier MCP/LUT/Workflow plugins, and built-in Settings > Explore community catalog.")
+        }
+    }
+
+    private var originContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("ORIGIN & LINEAGE")
+                    .font(Theme.label())
+                    .kerning(1.3)
+                    .foregroundStyle(Theme.textFaint)
+                Text("Hybrid Editor is built on top of the open-source Editroom macOS video editor core (by Robbie Tilton, synced through v1.1.3). It preserves Editroom's native AVFoundation/Metal editing core while adding transactional AgentTurn guardrails, Antigravity 2.0 integration, Vietnamese Creator tools, Auto-Reframe, ComfyUI Colab Studio, and a Skills/Plugins ecosystem.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textDim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.field))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.stroke))
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("OPEN-SOURCE CREDITS & LICENSES")
+                    .font(Theme.label())
+                    .kerning(1.3)
+                    .foregroundStyle(Theme.textFaint)
+                creditLink("Hybrid Editor Repository", detail: "github.com/nguyenducvuongg/hybrid_editor", url: "https://github.com/nguyenducvuongg/hybrid_editor")
+                creditLink("Editroom Upstream Core", detail: "github.com/robbietilton/Editroom (synced v1.1.3)", url: "https://github.com/robbietilton/Editroom")
+                creditLink("FFmpeg", detail: "Licensed under LGPL 2.1", url: "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html")
+                creditLink("Sparkle Updater", detail: "Licensed under MIT", url: "https://sparkle-project.org")
+            }
+        }
+    }
+
+    private func featureRow(_ symbol: String, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 24, height: 24)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.raised))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                Text(detail).font(.system(size: 11)).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func creditLink(_ title: String, detail: String, url: String) -> some View {
+        Button {
+            if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text)
+                    Text(detail).font(.system(size: 10.5)).foregroundStyle(Theme.textDim)
+                }
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.textFaint)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.field))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.stroke))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

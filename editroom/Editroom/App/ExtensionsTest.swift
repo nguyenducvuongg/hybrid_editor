@@ -653,6 +653,7 @@ enum ExtensionsTest {
         let hosts: [(String, NSView, CGSize)] = [
             ("AgentChatPanel", NSHostingView(rootView: AgentChatPanel(model: model)), CGSize(width: 360, height: 580)),
             ("SettingsView", NSHostingView(rootView: SettingsView(model: model)), CGSize(width: 760, height: 660)),
+            ("AboutHybridEditorView", NSHostingView(rootView: AboutHybridEditorView()), CGSize(width: 480, height: 420)),
             ("SkillsSettingsView", NSHostingView(rootView: SkillsSettingsView()), CGSize(width: 680, height: 560)),
             ("PluginsSettingsView", NSHostingView(rootView: PluginsSettingsView()), CGSize(width: 680, height: 560)),
             ("IntegrationsSettingsView", NSHostingView(rootView: IntegrationsSettingsView()), CGSize(width: 680, height: 560)),

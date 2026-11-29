@@ -27,7 +27,7 @@ jobs:
       - name: Install FFmpeg CLI fixture dependency
         run: brew install ffmpeg
 
-      - name: Build Editroom (Debug) & verify all 8 suites
+      - name: Build Hybrid Editor (Debug) & verify all 8 suites
         run: |
           xcodebuild \
             -project editroom/Editroom.xcodeproj \
@@ -35,7 +35,7 @@ jobs:
             -configuration Debug \
             -derivedDataPath /tmp/hybrid_edit_rel_check_dd \
             CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build
-          BIN="/tmp/hybrid_edit_rel_check_dd/Build/Products/Debug/Editroom.app/Contents/MacOS/Editroom"
+          BIN="/tmp/hybrid_edit_rel_check_dd/Build/Products/Debug/Hybrid Editor.app/Contents/MacOS/Hybrid Editor"
           OUT="/tmp/rel_suites_out"
           rm -rf "$OUT" && mkdir -p "$OUT/hyb" "$OUT/ext" "$OUT/media" "$OUT/smart" "$OUT/hard"
           HYBRID_EDIT_DATA_DIR="$OUT/d_hyb" "$BIN" --hybrid-test "$OUT/hyb"
@@ -73,17 +73,18 @@ jobs:
         with:
           generate_release_notes: true
           body: |
-            ## Hybrid Editor v2.0.0 (macOS Apple Silicon — Open-Source Beta)
+            ## Hybrid Editor ${{ github.ref_name }} (macOS Apple Silicon — Open-Source Beta)
 
             ### Highlights
-            - **Hybrid Editor Rebrand & Dark-Mode Icon:** Updated display name, macOS dark squircle app icon, and Sparkle feed/DMG artifacts.
+            - **Hybrid Editor.app & 2-Tab About Window:** Native `Hybrid Editor.app` bundle, dark-mode squircle icon, and dedicated 2-tab About panel (`Overview` + `Origin & Credits`).
+            - **Upstream Editroom `v1.1.3` Core Sync:** Title Outline & Drop Shadow + Helvetica, playback viewer-ready & stall recovery, caption load/focus fixes, and Claude plan-mode fix.
             - **Antigravity 2.0 (`agy`) Primary Agent & Unified Apple HIG AI Sidebar:** Merged toolbar button (`Hybrid AI`, `⌘L`) with `Agent | Quick Cut` modes, dual MCP config sync (`~/.gemini/config` & `~/.gemini/antigravity`), and refreshed `Settings > AI & MCP`.
             - **Vietnamese Creator Suite & Studio Engine:** Word-level Karaoke/CapCut captions, BGM auto-ducking, beat-sync cuts, visual B-Roll FTS5 browser, Apple Vision Auto-Reframe (`16:9 → 9:16`), ComfyUI Workflow Gallery + WebSocket progress, and `Settings > Explore` catalog.
 
             ### First-Launch Gatekeeper Note (Ad-Hoc Signed Beta)
-            After dragging `Editroom.app` (**Hybrid Editor**) to `/Applications`, clear quarantine once in Terminal before opening (or Right-click → Open):
+            After dragging `Hybrid Editor.app` to `/Applications`, clear quarantine once in Terminal before opening (or Right-click → Open):
             ```zsh
-            xattr -cr /Applications/Editroom.app
+            xattr -cr "/Applications/Hybrid Editor.app"
             ```
           files: |
             dist/Hybrid-Editor-*.dmg
