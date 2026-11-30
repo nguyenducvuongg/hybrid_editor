@@ -26,35 +26,53 @@ jobs:
           fi
           xcodebuild -version
           swiftc --version
+          sysctl -n hw.ncpu hw.memsize
 
       - name: Install FFmpeg CLI fixture dependency
         run: brew install ffmpeg
 
-      - name: Build Hybrid Editor (Debug)
+      - name: Build Hybrid Editor (Release, low-RAM single-file)
         run: |
           set +e
           xcodebuild \
             -project editroom/Editroom.xcodeproj \
             -scheme Editroom \
-            -configuration Debug \
+            -configuration Release \
             -derivedDataPath /tmp/hybrid_edit_ci_dd \
+            -jobs 1 \
+            ONLY_ACTIVE_ARCH=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            SWIFT_COMPILATION_MODE=incremental \
+            SWIFT_ENABLE_EXPLICIT_MODULE_BUILD=NO \
+            DEBUG_INFORMATION_FORMAT="" \
+            GCC_GENERATE_DEBUGGING_SYMBOLS=NO \
+            OTHER_SWIFT_FLAGS='$(inherited) -disable-batch-mode' \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
-            build 2>&1 | tee /tmp/xcodebuild_debug.log
+            build 2>&1 | tee /tmp/xcodebuild_ci.log
           XC_RC=${PIPESTATUS[0]}
           set -e
           if [[ "$XC_RC" -ne 0 ]]; then
-            { grep -E "(: error:|xcodebuild: error|fatal error:|error: )" /tmp/xcodebuild_debug.log || true; } | head -n 8 | while IFS= read -r err; do
+            { grep -E "(: error:|xcodebuild: error|fatal error:|error: |Command .* failed|Killed|Segmentation|fault)" /tmp/xcodebuild_ci.log || true; } | head -n 8 | while IFS= read -r err; do
               echo "::error::$err"
             done
-            echo "::error::xcodebuild Debug failed with exit code $XC_RC"
-            tail -n 60 /tmp/xcodebuild_debug.log || true
+            TAIL_ESC="$(tail -n 35 /tmp/xcodebuild_ci.log | python3 -c 'import sys; print(sys.stdin.read().replace("%","%25").replace("\r","%0D").replace("\n","%0A"))' || true)"
+            echo "::error::xcodebuild failed ($XC_RC) tail:%0A${TAIL_ESC}"
+            tail -n 80 /tmp/xcodebuild_ci.log || true
             exit "$XC_RC"
           fi
 
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-xcodebuild-log
+          path: /tmp/xcodebuild_ci.log
+          if-no-files-found: ignore
+
       - name: Run all 10 offline verification suites
         run: |
-          BIN="/tmp/hybrid_edit_ci_dd/Build/Products/Debug/Hybrid Editor.app/Contents/MacOS/Hybrid Editor"
+          BIN="/tmp/hybrid_edit_ci_dd/Build/Products/Release/Hybrid Editor.app/Contents/MacOS/Hybrid Editor"
           OUT="/tmp/ci_suites_out"
           rm -rf "$OUT" && mkdir -p "$OUT/hyb" "$OUT/ext" "$OUT/media" "$OUT/smart" "$OUT/hard"
           HYBRID_EDIT_DATA_DIR="$OUT/d_hyb" "$BIN" --hybrid-test "$OUT/hyb"

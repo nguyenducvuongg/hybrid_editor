@@ -48,7 +48,10 @@ if [[ -z "$APP_PATH" ]]; then
   echo "==> Building Release $APP_BUNDLE ($VERSION build $BUILD_NUM)..."
   set +e
   xcodebuild -project "$PROJECT" -scheme "$SCHEME_NAME" -configuration Release \
-    -derivedDataPath "$DD" CODE_SIGN_IDENTITY="${CODESIGN_IDENTITY:--}" CODE_SIGNING_REQUIRED=NO build 2>&1 | tee "$WORK/xcodebuild_release.log"
+    -derivedDataPath "$DD" \
+    ONLY_ACTIVE_ARCH=YES \
+    COMPILER_INDEX_STORE_ENABLE=NO \
+    CODE_SIGN_IDENTITY="${CODESIGN_IDENTITY:--}" CODE_SIGNING_REQUIRED=NO build 2>&1 | tee "$WORK/xcodebuild_release.log"
   XC_RC=$pipestatus[1]
   set -e
   if [[ "$XC_RC" -ne 0 ]]; then
