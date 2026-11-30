@@ -133,6 +133,17 @@ enum MCPTools {
            active.sessionId == nil || callerSession == nil || active.sessionId == callerSession {
             activeDraft = active.draft
         }
+        if let expectedRev = (args["expected_revision"] as? Int) ?? (args["expectedRevision"] as? Int),
+           UInt64(max(0, expectedRev)) != model.revision {
+            let errObj: [String: Any] = [
+                "error": "REVISION_CONFLICT",
+                "expected_revision": expectedRev,
+                "current_revision": Int(model.revision),
+                "message": "Timeline changed since revision \(expectedRev) (current revision is \(model.revision)). Re-read get_project and re-plan.",
+            ]
+            let errData = (try? JSONSerialization.data(withJSONObject: errObj, options: [.sortedKeys])) ?? Data()
+            throw MCPToolError(String(data: errData, encoding: .utf8) ?? "REVISION_CONFLICT")
+        }
         let draft = activeDraft
         draft?.called(name)
         /// The project as it is now: the Magic draft's while there is one.
@@ -468,6 +479,7 @@ enum MCPTools {
             var edits: [MagicEdit] = []
             for s in raw {
                 guard let id = UUID(uuidString: s), let c = p.clip(id) else { throw MCPToolError("No clip with id \(s).") }
+                guard !p.isClipLocked(c) else { throw MCPToolError("\(p.name(of: c)) is locked.") }
                 guard c.kind != .audio else { throw MCPToolError("\(p.name(of: c)) is sound; it has no color.") }
                 guard c.kind == .video || c.kind == .image else {
                     throw MCPToolError("\(p.name(of: c)) is a \(c.kind == .text ? "title: its color, outline and shadow are set with set_title_style" : "solid: its color is set with set_solid_color"), not graded.")
@@ -699,7 +711,7 @@ enum MCPTools {
     static func clipArg(_ args: [String: Any], _ p: Project) throws -> Clip {
         guard let s = args["clip_id"] as? String else { throw MCPToolError("clip_id is needed (see get_project).") }
         guard let id = UUID(uuidString: s), let c = p.clip(id) else { throw MCPToolError("No clip with id \(s). get_project has them.") }
-        guard !p.isLocked(c.trackID) else { throw MCPToolError("That clip is on a locked track.") }
+        guard !p.isClipLocked(c) else { throw MCPToolError("That clip is locked.") }
         return c
     }
 
@@ -784,6 +796,7 @@ enum MCPTools {
     private static func clipJSON(_ c: Clip, _ p: Project) -> [String: Any] {
         var d: [String: Any] = ["id": c.id.uuidString, "name": p.name(of: c), "kind": c.kind.rawValue, "track": trackName(c.trackID, p),
                                 "start": round3(c.start), "end": round3(c.end), "duration": round3(c.duration)]
+        if c.clipLocked { d["locked"] = true }
         if c.kind.usesSource { d["source_start"] = round3(c.sourceStart); d["asset_id"] = c.assetID?.uuidString ?? "" }
         if c.speed != 1 { d["speed"] = c.speed }
         if c.isRamped, let r = c.ramp {

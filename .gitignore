@@ -11,6 +11,7 @@ xcuserdata/
 *.xcuserstate
 DerivedData/
 build/
+dist/
 editroom/build/
 editroom/dist/
 .swiftpm/

@@ -172,7 +172,9 @@ final class EditorModel: ObservableObject {
 
     @Published private(set) var revision: UInt64 = 0
     @Published private(set) var lastCommittedTurn: TurnMeta?
+    @Published var activeStyleDiffPlan: StyleClonePlan?
     private(set) var activeAgentTurn: ActiveAgentTurn?
+    let undoCoalescer = UndoCoalescer(window: 2.5)
 
     private var undoStack: [Project] = []
     private var undoTurns: [TurnMeta?] = []
@@ -906,11 +908,12 @@ final class EditorModel: ObservableObject {
         didChange()
     }
 
-    /// Continuous change (drag, slider). Coalesces into a single undo step.
+    /// Continuous change (drag, slider). Coalesces into a single undo step within `undoCoalescer.window` (2.5s).
     func live(autoCommit: Bool = true, _ body: (inout Project) -> Void) {
         var p = project
         body(&p)
         guard p != project else { return }
+        _ = undoCoalescer.recordEdit()
         if liveSnapshot == nil { liveSnapshot = project }
         project = p
         isDirty = true
@@ -918,7 +921,7 @@ final class EditorModel: ObservableObject {
         liveTimer?.invalidate()
         liveTimer = nil
         if autoCommit {
-            liveTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
+            liveTimer = Timer.scheduledTimer(withTimeInterval: undoCoalescer.window, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated { self?.commitLive() }
             }
         }
@@ -928,6 +931,7 @@ final class EditorModel: ObservableObject {
     func discardLive() {
         liveTimer?.invalidate()
         liveTimer = nil
+        undoCoalescer.reset()
         guard let snapshot = liveSnapshot else { return }
         liveSnapshot = nil
         project = snapshot
@@ -937,6 +941,7 @@ final class EditorModel: ObservableObject {
     func commitLive() {
         liveTimer?.invalidate()
         liveTimer = nil
+        undoCoalescer.reset()
         guard let snapshot = liveSnapshot else { return }
         liveSnapshot = nil
         if snapshot != project {
@@ -2689,6 +2694,25 @@ final class EditorModel: ObservableObject {
     var canReverse: Bool { project.clips.contains { selection.contains($0.id) && $0.playsSource && !project.isLocked($0.trackID) } }
     var canFreezeFrame: Bool { freezeTarget != nil }
     var canDeleteSelected: Bool { !selection.isEmpty || !mediaSelection.isEmpty || !folderSelection.isEmpty || !incomingSelection.isEmpty || !captionSelection.isEmpty }
+    /// Selected clips eligible for individual clip locking (`⌥L`).
+    var canToggleLockSelection: Bool { !selection.isEmpty }
+    var selectionHasLockedClip: Bool { project.clips.contains { selection.contains($0.id) && $0.clipLocked } }
+
+    func setClipLocked(_ ids: Set<UUID>, locked: Bool) {
+        let targets = project.linked(ids)
+        guard !targets.isEmpty else { return }
+        mutate { p in
+            for i in p.clips.indices where targets.contains(p.clips[i].id) {
+                p.clips[i].isLocked = locked ? true : nil
+            }
+        }
+    }
+
+    func toggleLockSelection() {
+        guard !selection.isEmpty else { return }
+        let shouldLock = !selectionHasLockedClip
+        setClipLocked(selection, locked: shouldLock)
+    }
     /// Picked clips with sound to caption (or captions to remove).
     var canCaption: Bool { Transcripts.available && !project.captionTargets(selection).isEmpty }
 

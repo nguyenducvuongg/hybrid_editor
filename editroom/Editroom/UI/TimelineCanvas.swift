@@ -44,6 +44,7 @@ final class TimelineCanvas: NSView {
     private let model: EditorModel
     private var view: TimelineViewState { model.view }
     private var bag = Set<AnyCancellable>()
+    private let diffOverlayView = StyleDiffOverlayView()
     private let playheadView = PlayheadView()
     private var layout = TimelineLayout(project: Project(), rowHeight: 62)
 
@@ -130,6 +131,9 @@ final class TimelineCanvas: NSView {
         didSet { if magicMarks != oldValue { needsDisplay = true } }
     }
 
+    /// Pasteboard type used when dragging assets from `AssetLibraryBrowserView`.
+    static let assetIdPasteboardType = NSPasteboard.PasteboardType("com.hybrid-editor.asset-id")
+
     init(model: EditorModel) {
         self.model = model
         super.init(frame: .zero)
@@ -140,10 +144,12 @@ final class TimelineCanvas: NSView {
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         playheadView.wantsLayer = true
         playheadView.layerContentsRedrawPolicy = .onSetNeedsDisplay
+        addSubview(diffOverlayView)
         addSubview(playheadView)
-        registerForDraggedTypes([.fileURL, .string])
+        registerForDraggedTypes([.fileURL, .string, Self.assetIdPasteboardType])
 
         model.objectWillChange.sink { [weak self] _ in self?.needsDisplay = true }.store(in: &bag)
+        model.$activeStyleDiffPlan.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.syncDiffOverlay() }.store(in: &bag)
         model.$editingMarker.receive(on: DispatchQueue.main).sink { [weak self] id in self?.showMarkerPanel(id) }.store(in: &bag)
         model.view.objectWillChange.sink { [weak self] _ in self?.needsDisplay = true }.store(in: &bag)
         // Magic starting with the pointer on a clip: its highlight and cursor go.
@@ -187,6 +193,8 @@ final class TimelineCanvas: NSView {
         }
         playheadView.frame.size = CGSize(width: PlayheadView.width, height: newSize.height)
         playheadView.needsDisplay = true
+        diffOverlayView.frame = CGRect(origin: .zero, size: newSize)
+        syncDiffOverlay()
         // In place now, not on the next screen refresh: a timeline made afresh (a theme change rebuilds
         // the window) otherwise showed its playhead at the far left for a frame.
         tick()
@@ -324,6 +332,7 @@ final class TimelineCanvas: NSView {
         guard p.y >= TimelineLayout.ruler else { return nil }
         for c in model.project.clips where !model.project.isLocked(c.trackID) {
             guard let r = rect(for: c), r.contains(p) else { continue }
+            if c.clipLocked { return Hit(clip: c, zone: .body, rect: r) }
             // Fade dots only for fades set (in the inspector): an unset fade has no dot to catch the
             // mouse, so a clip's edges always trim.
             let showHandles = r.width > 36 && (c.fadeIn > 0 || c.fadeOut > 0)
@@ -405,7 +414,7 @@ final class TimelineCanvas: NSView {
             newCursor = .arrow
         } else if model.tool == .cut {
             newCursor = Cursors.cut
-            if let h = hit(at: p) {
+            if let h = hit(at: p), !h.clip.clipLocked {
                 var t = time(atX: p.x)
                 let others = model.project.snapTargets(excluding: [h.clip.id]) + [model.playhead]
                 if let s = snap([t], to: others, pixels: 6) { t += s.delta } else { t = model.project.snapFrame(t) }
@@ -516,7 +525,11 @@ final class TimelineCanvas: NSView {
                 if model.selection.contains(h.clip.id) { model.selection.subtract(group) } else { model.selection.formUnion(group) }
                 return
             }
-            if !model.selection.contains(h.clip.id) { model.selection = group }
+            if !model.selection.contains(h.clip.id) {
+                let lockedGroup = model.project.linked([h.clip.id])
+                model.selection = h.clip.clipLocked ? lockedGroup : group
+            }
+            guard !model.project.isClipLocked(h.clip) else { return }
             drag = .pendingMove(grabbed: h.clip, point: p, time: time(atX: p.x))
         case .left, .right:
             if !model.selection.contains(h.clip.id) { model.selection = group }
@@ -1049,6 +1062,9 @@ final class TimelineCanvas: NSView {
 
         if let h = hit(at: p) {
             if !model.selection.contains(h.clip.id) { model.selection = model.project.linked([h.clip.id]) }
+            let locked = h.clip.clipLocked
+            menu.addItem(ActionItem(locked ? "Unlock Clip" : "Lock Clip") { model.setClipLocked([h.clip.id], locked: !locked) })
+            menu.addItem(.separator())
             let t = model.playhead
             menu.addItem(ActionItem("Split at Playhead", enabled: t > h.clip.start && t < h.clip.end) { model.splitAtPlayhead() })
             menu.addItem(ActionItem("Detach Audio", enabled: model.selectionIsLinked) { model.detachAudio() })
@@ -1158,6 +1174,17 @@ final class TimelineCanvas: NSView {
         return model.dragPayload.map { [$0] } ?? []
     }
 
+    private func draggedRegistryAssetID(from sender: NSDraggingInfo) -> String? {
+        if let custom = sender.draggingPasteboard.string(forType: Self.assetIdPasteboardType), !custom.isEmpty {
+            return custom
+        }
+        if let s = sender.draggingPasteboard.string(forType: .string), s.hasPrefix("hybrid-asset:") {
+            let aid = String(s.dropFirst("hybrid-asset:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return aid.isEmpty ? nil : aid
+        }
+        return nil
+    }
+
     private func fileURLs(from sender: NSDraggingInfo) -> [URL] {
         (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     }
@@ -1165,8 +1192,9 @@ final class TimelineCanvas: NSView {
     private func updateDrop(_ sender: NSDraggingInfo) -> NSDragOperation {
         let p = convert(sender.draggingLocation, from: nil)
         let hasFiles = sender.draggingPasteboard.types?.contains(.fileURL) ?? false
-        let payloads = hasFiles ? [] : self.payloads(from: sender)
-        guard hasFiles || !payloads.isEmpty else { return [] }
+        let registryAssetId = hasFiles ? nil : draggedRegistryAssetID(from: sender)
+        let payloads = (hasFiles || registryAssetId != nil) ? [] : self.payloads(from: sender)
+        guard hasFiles || registryAssetId != nil || !payloads.isEmpty else { return [] }
 
         let project = model.project
         let vTracks = project.videoTracks, aTracks = project.audioTracks
@@ -1218,6 +1246,9 @@ final class TimelineCanvas: NSView {
                 ghosts += model.makeClips(payload, at: t, videoTrack: vTrack, audioTrack: aTrack)
                 t = project.snapFrame(t + model.payloadDuration(payload))
             }
+        } else if let registryAssetId {
+            ghosts = [Clip(trackID: overAudio ? aTrack : vTrack, kind: overAudio ? .audio : .video, start: start, duration: 2.0)]
+            fileGhostLabel = registryAssetId.split(separator: ":").last.map(String.init) ?? registryAssetId
         } else {
             ghosts = [Clip(trackID: overAudio ? aTrack : vTrack, kind: overAudio ? .audio : .video, start: start, duration: duration)]
             let files = (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
@@ -1248,8 +1279,48 @@ final class TimelineCanvas: NSView {
         _ = updateDrop(sender)
         guard let info = dropInfo else { return false }
         let urls = fileURLs(from: sender)
+        let registryAssetId = draggedRegistryAssetID(from: sender)
         let pending = ghosts
         clearDrop()
+        if let registryAssetId {
+            let model = self.model
+            Task { @MainActor in
+                guard let detail = try? await AssetRegistry.current().detail(assetId: registryAssetId) else { return }
+                let entry = detail.record.entry
+                switch entry.kind {
+                case .lut:
+                    let lookName = detail.resolvedFilePath ?? entry.name
+                    model.mutate { p in
+                        if let i = p.clips.firstIndex(where: { $0.trackID == info.video && $0.kind != .audio && info.start >= $0.start && info.start <= $0.end && !p.isLocked($0.trackID) }) {
+                            var g = p.clips[i].grade ?? ColorGrade()
+                            g.look = lookName
+                            p.clips[i].grade = g
+                        }
+                    }
+                case .transition:
+                    let kind: TransitionKind = entry.id.contains("dip") ? .dipToBlack : (entry.id.contains("wipe") ? .wipe : .dissolve)
+                    let dur = entry.metadata.durationSec ?? 0.5
+                    if let target = model.project.clips.first(where: { $0.trackID == info.video && $0.kind != .audio && abs($0.start - info.start) <= 1.0 && model.project.previous(touching: $0) != nil }) {
+                        model.setTransition(into: target.id, Transition(kind: kind, duration: dur))
+                    }
+                case .element:
+                    let clips = model.makeClips(.text, at: info.start, videoTrack: info.video, audioTrack: info.audio)
+                    model.insert(clips)
+                case .sfx, .bgm, .overlay, .mediaVideo, .mediaAudio, .mediaImage:
+                    guard let path = detail.resolvedFilePath else { return }
+                    let url = URL(fileURLWithPath: path)
+                    model.importFiles([url], offerMatch: false) { assets in
+                        guard let a = assets.first else { return }
+                        let clips = model.makeClips(.asset(a.id), at: info.start, videoTrack: info.video, audioTrack: info.audio)
+                        model.insert(clips)
+                    }
+                default:
+                    break
+                }
+            }
+            window?.makeFirstResponder(self)
+            return true
+        }
         if !urls.isEmpty {
             let model = self.model
             model.importFiles(urls) { assets in
@@ -1353,7 +1424,7 @@ final class TimelineCanvas: NSView {
         // While ⌥-dragging, the originals stay put and the dragged ones are the copies.
         let lifted = duplicating ? Set<UUID>() : Set(overrides.keys)
         for c in project.clips where !lifted.contains(c.id) {
-            drawClip(c, ctx: ctx, alpha: project.isLocked(c.trackID) ? 0.45 : 1)
+            drawClip(c, ctx: ctx, alpha: project.isLocked(c.trackID) ? 0.45 : (c.clipLocked ? 0.72 : 1))
         }
         for c in overrides.values {
             drawClip(c, ctx: ctx, alpha: 0.82)
@@ -1485,6 +1556,20 @@ final class TimelineCanvas: NSView {
             ctx.fillPath()
             text.draw(at: CGPoint(x: r.minX + 6, y: r.minY + 2))
         }
+
+        syncDiffOverlay()
+    }
+
+    private func syncDiffOverlay() {
+        let currentLayout = TimelineLayout(project: model.project, rowHeight: view.rowHeight)
+        diffOverlayView.update(
+            plan: model.activeStyleDiffPlan,
+            project: model.project,
+            layout: currentLayout,
+            pps: view.pps,
+            scrollX: view.scrollX,
+            scrollY: view.scrollY
+        )
     }
 
     /// The captions as they'll be: while clips are dragged or trimmed, laid out from where they are now.
@@ -1791,6 +1876,7 @@ final class TimelineCanvas: NSView {
             if c.kind == .audio, abs(c.gainDB) > 0.05 { label += "   " + formatDB(c.gainDB) }
             var lx = max(r.minX, 0) + 8
             if r.width > 36, c.fadeIn > 0 { lx = max(lx, fadeHandleX(c, r, fadeIn: true) + 10) }
+            if c.clipLocked, r.width > 24 { label = "🔒 " + label }
             ctx.saveGState()
             ctx.clip(to: CGRect(x: r.minX, y: r.minY, width: max(0, r.width - 16), height: 18))
             (label as NSString).draw(at: CGPoint(x: lx, y: r.minY + 2.5), withAttributes: Self.labelAttrs)

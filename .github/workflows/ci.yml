@@ -1,4 +1,4 @@
-name: CI — Build & 8 Verification Suites (macOS)
+name: CI — Build & 10 Verification Suites (macOS)
 
 on:
   push:
@@ -14,13 +14,25 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
+      - name: Select latest Xcode (26/27) on runner
+        run: |
+          XCODE_APP="$(ls -d /Applications/Xcode_27*.app /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -n "$XCODE_APP" ]]; then
+            echo "Selecting $XCODE_APP"
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+            echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+          swiftc --version
 
       - name: Install FFmpeg CLI fixture dependency
         run: brew install ffmpeg
 
       - name: Build Hybrid Editor (Debug)
         run: |
+          set +e
           xcodebuild \
             -project editroom/Editroom.xcodeproj \
             -scheme Editroom \
@@ -28,9 +40,19 @@ jobs:
             -derivedDataPath /tmp/hybrid_edit_ci_dd \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
-            build
+            build 2>&1 | tee /tmp/xcodebuild_debug.log
+          XC_RC=${PIPESTATUS[0]}
+          set -e
+          if [[ "$XC_RC" -ne 0 ]]; then
+            { grep -E "(: error:|xcodebuild: error|fatal error:|error: )" /tmp/xcodebuild_debug.log || true; } | head -n 8 | while IFS= read -r err; do
+              echo "::error::$err"
+            done
+            echo "::error::xcodebuild Debug failed with exit code $XC_RC"
+            tail -n 60 /tmp/xcodebuild_debug.log || true
+            exit "$XC_RC"
+          fi
 
-      - name: Run all 8 offline verification suites
+      - name: Run all 10 offline verification suites
         run: |
           BIN="/tmp/hybrid_edit_ci_dd/Build/Products/Debug/Hybrid Editor.app/Contents/MacOS/Hybrid Editor"
           OUT="/tmp/ci_suites_out"
@@ -43,3 +65,5 @@ jobs:
           "$BIN" --creator-v12-test
           "$BIN" --studio-v13-test
           "$BIN" --ecosystem-v20-test
+          "$BIN" --style-v21-test
+          "$BIN" --clone-v22-test

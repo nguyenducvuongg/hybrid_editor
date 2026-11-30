@@ -141,7 +141,10 @@ struct Clip: Identifiable, Codable, Hashable {
     var ramp: SpeedRamp?
     /// A sound clip whose speech shows on the caption track.
     var captioned: Bool?
+    /// When true, this clip cannot be moved, trimmed, split, re-graded, or deleted (`CP-2.1`, backward-compatible).
+    var isLocked: Bool?
 
+    var clipLocked: Bool { isLocked == true }
     var isFreeze: Bool { freeze == true }
     var playsBackwards: Bool { reversed == true }
     /// Reversed either way: playing backwards, or (in older projects) using a reversed copy of a file.
@@ -398,12 +401,13 @@ extension Project {
 
     func track(_ id: UUID) -> Track? { (videoTracks + audioTracks).first { $0.id == id } }
     func isLocked(_ trackID: UUID) -> Bool { track(trackID)?.locked ?? false }
+    func isClipLocked(_ clip: Clip) -> Bool { clip.clipLocked || isLocked(clip.trackID) }
+    func isClipLocked(_ id: UUID) -> Bool { clip(id).map { isClipLocked($0) } ?? false }
 
-    /// Drops clips on locked tracks.
+    /// Drops clips on locked tracks or individually locked clips.
     func unlocked(_ ids: Set<UUID>) -> Set<UUID> {
-        let locked = Set((videoTracks + audioTracks).filter(\.locked).map(\.id))
-        guard !locked.isEmpty else { return ids }
-        return Set(clips.filter { ids.contains($0.id) && !locked.contains($0.trackID) }.map(\.id))
+        let lockedTracks = Set((videoTracks + audioTracks).filter(\.locked).map(\.id))
+        return Set(clips.filter { ids.contains($0.id) && !$0.clipLocked && !lockedTracks.contains($0.trackID) }.map(\.id))
     }
 
     /// Whether an audio track is heard, taking mute and solo into account.
@@ -585,7 +589,7 @@ extension Project {
             var result: [Clip] = []
             result.reserveCapacity(clips.count + 1)
             for var c in clips {
-                if ids.contains(c.id) || c.trackID != m.trackID || c.end <= m.start + eps || c.start >= m.end - eps {
+                if ids.contains(c.id) || isClipLocked(c) || c.trackID != m.trackID || c.end <= m.start + eps || c.start >= m.end - eps {
                     result.append(c)
                     continue
                 }
@@ -624,7 +628,7 @@ extension Project {
         }
     }
 
-    /// Splits clips at a time. Returns ids of the new right-hand pieces.
+    /// Splits clips at a time (skipping locked clips/tracks). Returns ids of the new right-hand pieces.
     @discardableResult
     mutating func split(ids: Set<UUID>, at t: Double) -> Set<UUID> {
         let minDur = 0.5 / fps
@@ -633,6 +637,7 @@ extension Project {
         for id in ids {
             guard let i = index(of: id) else { continue }
             let c = clips[i]
+            guard !isClipLocked(c) else { continue }
             guard t > c.start + minDur, t < c.end - minDur else { continue }
             var right = c
             right.id = UUID()
@@ -652,11 +657,12 @@ extension Project {
     }
 
     mutating func remove(ids: Set<UUID>, ripple: Bool) {
-        let removed = clips.filter { ids.contains($0.id) }.sorted { $0.start > $1.start }
-        clips.removeAll { ids.contains($0.id) }
+        let safeIds = unlocked(ids)
+        let removed = clips.filter { safeIds.contains($0.id) }.sorted { $0.start > $1.start }
+        clips.removeAll { safeIds.contains($0.id) }
         guard ripple else { return }
         for r in removed {
-            for i in clips.indices where clips[i].trackID == r.trackID && clips[i].start >= r.end - 1e-6 {
+            for i in clips.indices where clips[i].trackID == r.trackID && !clips[i].clipLocked && clips[i].start >= r.end - 1e-6 {
                 clips[i].start = max(0, clips[i].start - r.duration)
             }
         }
@@ -664,12 +670,12 @@ extension Project {
 
     /// Takes the time from `a` to `b` out of these tracks and closes it up: clips crossing either end are cut
     /// there, what's between goes, and everything after slides left by the same amount, so the tracks stay in
-    /// sync with each other. Locked tracks are left alone.
+    /// sync with each other. Locked tracks and locked clips are left alone.
     mutating func rippleRemove(from a: Double, to b: Double, tracks: Set<UUID>) {
         let tracks = tracks.filter { !isLocked($0) }
         let gap = b - a
         guard gap > 1e-9, !tracks.isEmpty else { return }
-        let on = { (c: Clip) in tracks.contains(c.trackID) }
+        let on = { (c: Clip) in tracks.contains(c.trackID) && !c.clipLocked }
         split(ids: Set(clips.filter { on($0) && $0.start < a && $0.end > a }.map(\.id)), at: a)
         split(ids: Set(clips.filter { on($0) && $0.start < b && $0.end > b }.map(\.id)), at: b)
         let eps = 0.5 / fps

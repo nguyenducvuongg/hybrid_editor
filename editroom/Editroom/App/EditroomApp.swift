@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Updates.shared.start() }
-        let testFlags = ["--hybrid-test", "--extensions-test", "--media-providers-test", "--smart-editing-test", "--hardening-4k-test", "--creator-v12-test", "--studio-v13-test", "--ecosystem-v20-test", "--selftest"]
+        let testFlags = ["--hybrid-test", "--extensions-test", "--media-providers-test", "--smart-editing-test", "--hardening-4k-test", "--creator-v12-test", "--studio-v13-test", "--ecosystem-v20-test", "--style-v21-test", "--clone-v22-test", "--selftest"]
         if !testFlags.contains(where: { CommandLine.arguments.contains($0) }) {
             Task { @MainActor in
                 _ = SkillRegistry.shared.seedBuiltInSkills(force: false)
@@ -210,10 +210,10 @@ struct AboutHybridEditorView: View {
     @ObservedObject private var themes = ThemeStore.shared
 
     private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0.1"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.2.0"
     }
     private var build: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "21"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "22"
     }
 
     var body: some View {
@@ -386,6 +386,8 @@ struct EditroomApp: App {
         CreatorFeaturesTest.runIfRequested()
         StudioV13Test.runIfRequested()
         EcosystemV20Test.runIfRequested()
+        StyleExtractorV21Test.runIfRequested()
+        CloneV22Test.runIfRequested()
         SelfTest.runIfRequested()
         FormatCheck.runIfRequested()
     }
@@ -462,6 +464,9 @@ struct EditroomApp: App {
                     .disabled(!model.canFreezeFrame)
                 Button("Reverse") { model.reverseSelection() }.keyboardShortcut(keys.menu(.reverse))
                     .disabled(!model.canReverse)
+                Button(model.selectionHasLockedClip ? "Unlock Clip" : "Lock Clip") { model.toggleLockSelection() }
+                    .keyboardShortcut(keys.menu(.toggleClipLock))
+                    .disabled(!model.canToggleLockSelection)
                 Divider()
                 Button("Copy Grade") { model.copyGrade() }
                     .keyboardShortcut(keys.menu(.copyGrade))

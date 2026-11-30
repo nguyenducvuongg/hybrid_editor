@@ -363,6 +363,7 @@ enum KeyCommands {
         case .duplicate: model.duplicateSelection()
         case .freezeFrame: model.freezeFrame()
         case .reverse: model.reverseSelection()
+        case .toggleClipLock: model.toggleLockSelection()
         case .copyGrade: model.copyGrade()
         case .pasteGrade: model.pasteGrade()
         case .delete: model.deleteSelected()

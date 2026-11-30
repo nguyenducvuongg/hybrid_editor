@@ -18,6 +18,7 @@ extension MCPTools {
         "detach_audio", "duplicate_clip", "set_track", "add_solid", "set_solid_color",
         "apply_edl_patch", "comfy_generate", "import_stock_media", "insert_broll_overlay",
         "generate_vietnamese_captions", "auto_duck_bgm", "beat_sync_cuts",
+        "apply_template", "apply_style_clone",
     ]
 
     static var hybridDefinitions: [[String: Any]] {
@@ -176,7 +177,7 @@ extension MCPTools {
                  ["query": str("Optional Vietnamese or English keyword filter."),
                   "kind": ["type": "string", "enum": ["skill", "plugin"], "description": "Optional entry kind filter."]],
                  readOnly: true),
-        ]
+        ] + resourceToolDefinitions
     }
 
     static func authorizeExternalWrite(model: EditorModel, sessionId: String?) throws {
@@ -1042,6 +1043,7 @@ extension MCPTools {
             ])
 
         default:
+            if let out = try await callResourceTool(name, args, model: model, who: who, draft: draft) { return out }
             return nil
         }
     }

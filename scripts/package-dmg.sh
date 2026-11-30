@@ -29,11 +29,11 @@ done
 settings="$(xcodebuild -project "$PROJECT" -scheme "$SCHEME_NAME" -configuration Release -showBuildSettings 2>/dev/null || true)"
 if [[ -z "$VERSION" ]]; then
   VERSION="$(print -r -- "$settings" | awk -F' = ' '/ MARKETING_VERSION = /{print $2; exit}' | tr -d ' ')"
-  VERSION="${VERSION:-2.0.1}"
+  VERSION="${VERSION:-2.2.0}"
 fi
 if [[ -z "$BUILD_NUM" ]]; then
   BUILD_NUM="$(print -r -- "$settings" | awk -F' = ' '/ CURRENT_PROJECT_VERSION = /{print $2; exit}' | tr -d ' ')"
-  BUILD_NUM="${BUILD_NUM:-21}"
+  BUILD_NUM="${BUILD_NUM:-22}"
 fi
 
 WORK="$(mktemp -d /tmp/hybrid_editor_dmg_XXXXXX)"
@@ -46,8 +46,21 @@ if [[ -z "$APP_PATH" ]]; then
   fi
   DD="$WORK/DerivedData"
   echo "==> Building Release $APP_BUNDLE ($VERSION build $BUILD_NUM)..."
+  set +e
   xcodebuild -project "$PROJECT" -scheme "$SCHEME_NAME" -configuration Release \
-    -derivedDataPath "$DD" CODE_SIGN_IDENTITY="${CODESIGN_IDENTITY:--}" CODE_SIGNING_REQUIRED=NO build
+    -derivedDataPath "$DD" CODE_SIGN_IDENTITY="${CODESIGN_IDENTITY:--}" CODE_SIGNING_REQUIRED=NO build 2>&1 | tee "$WORK/xcodebuild_release.log"
+  XC_RC=$pipestatus[1]
+  set -e
+  if [[ "$XC_RC" -ne 0 ]]; then
+    if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+      { grep -E "(: error:|xcodebuild: error|fatal error:|error: )" "$WORK/xcodebuild_release.log" || true; } | head -n 8 | while IFS= read -r err; do
+        echo "::error::$err"
+      done
+      echo "::error::xcodebuild Release failed with exit code $XC_RC"
+    fi
+    tail -n 60 "$WORK/xcodebuild_release.log" || true
+    exit "$XC_RC"
+  fi
   APP_PATH="$DD/Build/Products/Release/$APP_BUNDLE"
 fi
 

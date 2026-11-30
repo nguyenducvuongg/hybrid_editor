@@ -109,7 +109,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Codable {
     case undo, redo
     case playPause, stepBack, stepForward, previousEdit, nextEdit, goToStart, goToEnd, loop, fullScreenViewer
     case selectTool, cutTool
-    case split, addDissolve, detachAudio, duplicate, freezeFrame, reverse, copyGrade, pasteGrade, delete, rippleDelete, rippleTrimStart, rippleTrimEnd, addText, revealInMedia
+    case split, addDissolve, detachAudio, duplicate, freezeFrame, reverse, toggleClipLock, copyGrade, pasteGrade, delete, rippleDelete, rippleTrimStart, rippleTrimEnd, addText, revealInMedia
     case addMarker, setIn, setOut, clearInOut
     case zoomIn, zoomOut, zoomToFit, snapping, sticky, skimming, audioScrubbing
 
@@ -146,6 +146,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Codable {
         case .duplicate: "Duplicate"
         case .freezeFrame: "Freeze Frame"
         case .reverse: "Reverse"
+        case .toggleClipLock: "Lock / Unlock Clip"
         case .copyGrade: "Copy Grade"
         case .pasteGrade: "Paste Grade"
         case .delete: "Delete"
@@ -179,7 +180,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Codable {
         case .undo, .redo: .edit
         case .playPause, .stepBack, .stepForward, .previousEdit, .nextEdit, .goToStart, .goToEnd, .loop, .fullScreenViewer: .playback
         case .selectTool, .cutTool: .tools
-        case .split, .addDissolve, .detachAudio, .duplicate, .freezeFrame, .reverse, .copyGrade, .pasteGrade, .delete, .rippleDelete, .rippleTrimStart, .rippleTrimEnd, .addText, .revealInMedia: .clip
+        case .split, .addDissolve, .detachAudio, .duplicate, .freezeFrame, .reverse, .toggleClipLock, .copyGrade, .pasteGrade, .delete, .rippleDelete, .rippleTrimStart, .rippleTrimEnd, .addText, .revealInMedia: .clip
         case .addMarker, .setIn, .setOut, .clearInOut: .mark
         case .zoomIn, .zoomOut, .zoomToFit, .snapping, .sticky, .skimming, .audioScrubbing: .view
         }
@@ -225,6 +226,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Codable {
         case .duplicate: [.cmd("d", shift: true)]
         case .freezeFrame: [KeyCombo("f", option: true)]
         case .reverse: [KeyCombo("r", option: true)]
+        case .toggleClipLock: [KeyCombo("l", option: true)]
         case .copyGrade: [.cmd("c", option: true)]
         case .pasteGrade: [.cmd("v", option: true)]
         case .delete: [KeyCombo("delete"), KeyCombo("forwardDelete")]

@@ -18,23 +18,45 @@ jobs:
   package-release:
     name: Package DMG & Publish Release (macos-15)
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
+      - name: Select latest Xcode (26/27) on runner
+        run: |
+          XCODE_APP="$(ls -d /Applications/Xcode_27*.app /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -n "$XCODE_APP" ]]; then
+            echo "Selecting $XCODE_APP"
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+            echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+          swiftc --version
 
       - name: Install FFmpeg CLI fixture dependency
         run: brew install ffmpeg
 
-      - name: Build Hybrid Editor (Debug) & verify all 8 suites
+      - name: Build Hybrid Editor (Debug) & verify all 10 suites
         run: |
+          set +e
           xcodebuild \
             -project editroom/Editroom.xcodeproj \
             -scheme Editroom \
             -configuration Debug \
             -derivedDataPath /tmp/hybrid_edit_rel_check_dd \
-            CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build
+            CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build 2>&1 | tee /tmp/xcodebuild_rel_debug.log
+          XC_RC=${PIPESTATUS[0]}
+          set -e
+          if [[ "$XC_RC" -ne 0 ]]; then
+            { grep -E "(: error:|xcodebuild: error|fatal error:|error: )" /tmp/xcodebuild_rel_debug.log || true; } | head -n 8 | while IFS= read -r err; do
+              echo "::error::$err"
+            done
+            echo "::error::xcodebuild Debug failed with exit code $XC_RC"
+            tail -n 60 /tmp/xcodebuild_rel_debug.log || true
+            exit "$XC_RC"
+          fi
           BIN="/tmp/hybrid_edit_rel_check_dd/Build/Products/Debug/Hybrid Editor.app/Contents/MacOS/Hybrid Editor"
           OUT="/tmp/rel_suites_out"
           rm -rf "$OUT" && mkdir -p "$OUT/hyb" "$OUT/ext" "$OUT/media" "$OUT/smart" "$OUT/hard"
@@ -46,6 +68,8 @@ jobs:
           "$BIN" --creator-v12-test
           "$BIN" --studio-v13-test
           "$BIN" --ecosystem-v20-test
+          "$BIN" --style-v21-test
+          "$BIN" --clone-v22-test
 
       - name: Package Release DMG & Sparkle appcast.xml
         env:
@@ -59,7 +83,7 @@ jobs:
           ./scripts/package-dmg.sh --out dist $VERSION_ARG
 
       - name: Upload DMG, SHA-256 & appcast artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hybrid-editor-macos-dmg
           path: |
@@ -69,17 +93,17 @@ jobs:
 
       - name: Create GitHub Release on tag push
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           body: |
             ## Hybrid Editor ${{ github.ref_name }} (macOS Apple Silicon — Open-Source Beta)
 
             ### Highlights
-            - **Hybrid Editor.app & 2-Tab About Window:** Native `Hybrid Editor.app` bundle, dark-mode squircle icon, and dedicated 2-tab About panel (`Overview` + `Origin & Credits`).
-            - **Upstream Editroom `v1.1.3` Core Sync:** Title Outline & Drop Shadow + Helvetica, playback viewer-ready & stall recovery, caption load/focus fixes, and Claude plan-mode fix.
-            - **Antigravity 2.0 (`agy`) Primary Agent & Unified Apple HIG AI Sidebar:** Merged toolbar button (`Hybrid AI`, `⌘L`) with `Agent | Quick Cut` modes, dual MCP config sync (`~/.gemini/config` & `~/.gemini/antigravity`), and refreshed `Settings > AI & MCP`.
-            - **Vietnamese Creator Suite & Studio Engine:** Word-level Karaoke/CapCut captions, BGM auto-ducking, beat-sync cuts, visual B-Roll FTS5 browser, Apple Vision Auto-Reframe (`16:9 → 9:16`), ComfyUI Workflow Gallery + WebSocket progress, and `Settings > Explore` catalog.
+            - **Asset Registry & Style Extractor (`v2.1`):** SQLite WAL + FTS5 catalog with Vietnamese diacritic folding (`0.22 ms` lookup), Apple Security-Scoped Bookmarks (`MediaBookmarkStore`), Metal NV12 zero-copy shot boundary detection, HDR-safe `17×17×17` `.cube` LUT approximator, and portable `StylePackBundle`.
+            - **Slot-Based Templates & Controlled Style Clone (`v2.2`):** `TemplateInstantiator` supporting all 4 `SlotFitPolicy` modes + downstream ripple, `StyleClonePlanner` with 5 intensity sliders (`Pacing`, `Transitions`, `Color`, `Audio`, `Captions`) and 120Hz CoreAnimation `StyleDiffOverlayLayer`, Clip Lock (`⌥L`), and optimistic concurrency (`expected_revision` → `REVISION_CONFLICT`).
+            - **Unified Apple HIG AI Studio & Vietnamese Creator Suite:** Antigravity 2.0 (`agy`) primary agent (`⌘L`) with responsive full-height dock, Word-level Karaoke/CapCut captions, BGM auto-ducking, beat-sync cuts, visual B-Roll browser, Apple Vision Auto-Reframe (`16:9 → 9:16`), and ComfyUI workflow runner.
+            - **10 Offline Verification Suites Passing:** All 10 suites (`--hybrid-test`, `--extensions-test`, `--media-providers-test`, `--smart-editing-test`, `--hardening-4k-test`, `--creator-v12-test`, `--studio-v13-test`, `--ecosystem-v20-test`, `--style-v21-test`, `--clone-v22-test`) verified on Apple Silicon before packaging.
 
             ### First-Launch Gatekeeper Note (Ad-Hoc Signed Beta)
             After dragging `Hybrid Editor.app` to `/Applications`, clear quarantine once in Terminal before opening (or Right-click → Open):

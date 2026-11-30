@@ -4,9 +4,21 @@ import UniformTypeIdentifiers
 enum LibraryTab: String, CaseIterable, Identifiable {
     case media = "Media"
     case broll = "B-Roll"
+    case assets = "Assets"
+    case styles = "Styles"
     case stock = "Stock"
 
     var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .media: return "film"
+        case .broll: return "magnifyingglass.circle"
+        case .assets: return "square.grid.2x2"
+        case .styles: return "wand.and.stars"
+        case .stock: return "globe"
+        }
+    }
 }
 
 struct LibraryView: View {
@@ -87,24 +99,10 @@ struct LibraryView: View {
             return tree.label(at)
         }
         return VStack(spacing: 0) {
-            // Unified dark-mode segmented tab header (matches Hybrid AI & About)
-            HStack(spacing: 2) {
-                ForEach(LibraryTab.allCases) { tab in
-                    let selected = activeTab == tab
-                    Button { activeTab = tab } label: {
-                        Text(tab.rawValue)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(selected ? Theme.text : Theme.textDim)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 24)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(selected ? Theme.raised : .clear))
-                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(selected ? Theme.stroke : .clear))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+            // Unified dark-mode segmented tab header (auto-switches between text and icon pills for 190pt+ widths)
+            ViewThatFits(in: .horizontal) {
+                libraryTabRow(compact: false)
+                libraryTabRow(compact: true)
             }
             .padding(2)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.bg))
@@ -145,6 +143,12 @@ struct LibraryView: View {
                     .padding(.top, 10)
             } else if activeTab == .broll {
                 BRollBrowserView(model: model)
+                    .padding(.top, 10)
+            } else if activeTab == .assets {
+                AssetLibraryBrowserView(model: model)
+                    .padding(.top, 10)
+            } else if activeTab == .styles {
+                StyleLibraryView(model: model)
                     .padding(.top, 10)
             } else {
             ScrollViewReader { proxy in
@@ -284,6 +288,36 @@ struct LibraryView: View {
 }
 
 extension LibraryView {
+    @ViewBuilder
+    func libraryTabRow(compact: Bool) -> some View {
+        HStack(spacing: 2) {
+            ForEach(LibraryTab.allCases) { tab in
+                let selected = activeTab == tab
+                Button { activeTab = tab } label: {
+                    Group {
+                        if compact {
+                            Image(systemName: tab.symbol)
+                                .font(.system(size: 11.5, weight: .semibold))
+                        } else {
+                            Text(tab.rawValue)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
+                    .foregroundStyle(selected ? Theme.text : Theme.textDim)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(selected ? Theme.raised : .clear))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(selected ? Theme.stroke : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(tab.rawValue)
+            }
+        }
+    }
+
     /// The Media panel's own menu: add a text or solid at the playhead, import, and List or Thumbnails.
     @ViewBuilder var panelMenu: some View {
         Button("Add Text") { model.addAtPlayhead(.text) }
