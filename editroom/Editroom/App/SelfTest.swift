@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import AVFoundation
+import VideoToolbox
 
 /// Headless engine check: `Editroom --selftest <mediaDir> <outDir>`.
 /// Imports every file in mediaDir, builds a small multi-track edit, and exports MP4 + WAV.
@@ -2389,11 +2390,15 @@ enum SelfTest {
             p.clips += [t1, t2]
             // Sharp in the middle of each file, soft at the ends.
             func analysis() -> ClipAnalysis {
-                ClipAnalysis(duration: 10, created: nil, samples: stride(from: 0.0, through: 10, by: 0.25).map { t in
-                    ClipAnalysis.Sample(time: t, luma: 0.45, sharpness: 400 - 30 * abs(t - 5) * abs(t - 5), motion: 0.01, color: 0.3, faces: 0)
-                })
+                let samples: [ClipAnalysis.Sample] = stride(from: 0.0, through: 10.0, by: 0.25).map { (t: Double) -> ClipAnalysis.Sample in
+                    let delta = abs(t - 5.0)
+                    let sharp = 400.0 - 30.0 * delta * delta
+                    return ClipAnalysis.Sample(time: t, luma: 0.45, sharpness: sharp, motion: 0.01, color: 0.3, faces: 0)
+                }
+                return ClipAnalysis(duration: 10, created: nil, samples: samples)
             }
-            let music = MusicAnalysis(duration: 60, bpm: 120, beats: stride(from: 0.0, to: 60, by: 0.5).map { $0 }, barPhase: 0,
+            let beats: [Double] = Array(stride(from: 0.0, to: 60.0, by: 0.5))
+            let music = MusicAnalysis(duration: 60, bpm: 120, beats: beats, barPhase: 0,
                                       energy: Array(repeating: 0.5, count: 120))
             var good = false
             var detail = "no plan"
