@@ -44,6 +44,8 @@ struct RenderLayer {
     let source: Source
     /// Baked colour cube for this clip's grade, if it has one.
     let cube: Data?
+    /// Optional GPU compute filter (`Filters.metal`, `CP-3.2`).
+    let filter: ClipFilter?
     /// How the source file's picture is encoded; HDR and Log are converted to Rec.709 first.
     let color: SourceColor
     let transform: ClipTransform?
@@ -54,6 +56,7 @@ struct RenderLayer {
          scrub: ScrubSource? = nil) {
         self.scrub = scrub
         self.cube = cube
+        self.filter = clip.filter
         self.color = color
         transform = clip.transform.flatMap { $0.isIdentity ? nil : $0 }
         start = clip.start - plan.leadIn
@@ -75,8 +78,8 @@ struct RenderLayer {
         let ft = min(max(t, fadeStart), fadeEnd)
         if fadeIn > 0 { o = min(o, inCurve.apply((ft - fadeStart) / fadeIn)) }
         if fadeOut > 0 { o = min(o, outCurve.apply((fadeEnd - ft) / fadeOut)) }
-        if let r = reveal, r.kind != .wipe { o *= r.progress(t) }
-        if let c = conceal { o *= 1 - c.progress(t) }
+        if let r = reveal, r.kind == .dipToBlack { o *= r.progress(t) }
+        if let c = conceal, c.kind == .dipToBlack { o *= 1 - c.progress(t) }
         return max(0, min(1, o))
     }
 
@@ -89,7 +92,7 @@ struct RenderLayer {
 }
 
 /// A single instruction spans the whole timeline; the compositor resolves what is visible per frame.
-final class TimelineInstruction: NSObject, AVVideoCompositionInstructionProtocol {
+final class TimelineInstruction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
     let timeRange: CMTimeRange
     let enablePostProcessing = false
     let containsTweening = true
@@ -313,6 +316,31 @@ class TimelineCompositor: NSObject, AVVideoCompositing {
                     "inputCubeData": cube,
                 ])
                 if instruction.hdr { image = image.matchedToWorkingSpace(from: hlg) ?? image }
+            }
+            if let filter = layer.filter {
+                image = MetalFilterProcessor.apply(filter: filter, to: image, extent: frame)
+            }
+            if let r = layer.reveal, r.kind.usesMetalKernel, t >= r.start, t < r.end {
+                let p = r.splitHalf ? (0.5 + 0.5 * r.progress(t)) : r.progress(t)
+                if opacity < 0.999 {
+                    image = image.applyingFilter("CIColorMatrix", parameters: [
+                        "inputAVector": CIVector(x: 0, y: 0, z: 0, w: opacity),
+                    ])
+                }
+                out = MetalTransitionProcessor.apply(kind: r.kind, progress: p, outgoing: out, incoming: image, extent: frame)
+                continue
+            }
+            if let c = layer.conceal, c.kind.usesMetalKernel, c.splitHalf, t >= c.start, t < c.end {
+                let p = 0.5 * c.progress(t)
+                if opacity < 0.999 {
+                    image = image.applyingFilter("CIColorMatrix", parameters: [
+                        "inputAVector": CIVector(x: 0, y: 0, z: 0, w: opacity),
+                    ])
+                }
+                let dark = CIImage(color: .black).cropped(to: frame)
+                let splitOut = MetalTransitionProcessor.apply(kind: c.kind, progress: p, outgoing: image, incoming: dark, extent: frame)
+                out = splitOut.composited(over: out)
+                continue
             }
             if opacity < 0.999 {
                 image = image.applyingFilter("CIColorMatrix", parameters: [

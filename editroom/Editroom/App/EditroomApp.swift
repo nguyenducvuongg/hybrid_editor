@@ -13,7 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor weak var model: EditorModel? {
         didSet {
             flush()
-            if let model { MCPServer.shared.attach(model) }
+            if let model {
+                MCPServer.shared.attach(model)
+                FlowInboxWatcher.shared.attach(model)
+            }
         }
     }
 
@@ -81,10 +84,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Updates.shared.start() }
-        let testFlags = ["--hybrid-test", "--extensions-test", "--media-providers-test", "--smart-editing-test", "--hardening-4k-test", "--creator-v12-test", "--studio-v13-test", "--ecosystem-v20-test", "--style-v21-test", "--clone-v22-test", "--selftest"]
+        let testFlags = ["--hybrid-test", "--extensions-test", "--media-providers-test", "--smart-editing-test", "--hardening-4k-test", "--creator-v12-test", "--studio-v13-test", "--ecosystem-v20-test", "--style-v21-test", "--clone-v22-test", "--stability-v221-test", "--polish-v23-test", "--audio-gen-v23-test", "--google-media-v23-test", "--selftest"]
         if !testFlags.contains(where: { CommandLine.arguments.contains($0) }) {
             Task { @MainActor in
                 _ = SkillRegistry.shared.seedBuiltInSkills(force: false)
+                FlowInboxWatcher.shared.startIfConfigured()
             }
         }
         NotificationCenter.default.addObserver(forName: NSMenu.didAddItemNotification, object: nil, queue: .main) { note in
@@ -100,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
+            FlowInboxWatcher.shared.stop()
             PluginHost.shared.stopAll()
             TunnelManager.shared.stop()
             Workspace.shared.autosaveAll()
@@ -210,10 +215,10 @@ struct AboutHybridEditorView: View {
     @ObservedObject private var themes = ThemeStore.shared
 
     private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.2.0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.0"
     }
     private var build: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "22"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "24"
     }
 
     var body: some View {
@@ -388,6 +393,10 @@ struct EditroomApp: App {
         EcosystemV20Test.runIfRequested()
         StyleExtractorV21Test.runIfRequested()
         CloneV22Test.runIfRequested()
+        StabilityV221Test.runIfRequested()
+        PolishV23Test.runIfRequested()
+        AudioGenV23Test.runIfRequested()
+        GoogleMediaV23Test.runIfRequested()
         SelfTest.runIfRequested()
         FormatCheck.runIfRequested()
     }
@@ -423,6 +432,11 @@ struct EditroomApp: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About Hybrid Editor") { AboutPanel.show() }
                 Button("Check for Updates…") { Updates.shared.check() }
+            }
+            CommandGroup(after: .help) {
+                Button("AI Agent Setup Guide…") {
+                    NotificationCenter.default.post(name: .hybridShowOnboarding, object: nil)
+                }
             }
             CommandGroup(replacing: .newItem) {
                 Button("New") { model.newProject() }.keyboardShortcut(keys.menu(.new))

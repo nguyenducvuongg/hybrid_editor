@@ -64,16 +64,17 @@ final class ScrubStrips {
         guard working == nil, !queue.isEmpty else { return }
         let (id, rt, duration) = queue.removeFirst()
         working = id
-        Task.detached(priority: .utility) { [weak self] in
-            let frames = await Self.build(rt, duration: duration)
-            await MainActor.run {
-                guard let self else { return }
-                self.working = nil
-                if self.stale.remove(id) != nil {
-                    if let (rt, d) = self.again.removeValue(forKey: id) { self.queue.append((id, rt, d)) }
-                } else if let frames, !frames.isEmpty { self.strips[id] = Strip(frames: frames) }
-                self.next()
-            }
+        let rtBox = UnsafeSendable(rt)
+        Task { @MainActor [weak self] in
+            let frames = await Task.detached(priority: .utility) {
+                await Self.build(rtBox.value, duration: duration)
+            }.value
+            guard let self else { return }
+            self.working = nil
+            if self.stale.remove(id) != nil {
+                if let (rt, d) = self.again.removeValue(forKey: id) { self.queue.append((id, rt, d)) }
+            } else if let frames, !frames.isEmpty { self.strips[id] = Strip(frames: frames) }
+            self.next()
         }
     }
 

@@ -19,6 +19,8 @@ extension MCPTools {
         "apply_edl_patch", "comfy_generate", "import_stock_media", "insert_broll_overlay",
         "generate_vietnamese_captions", "auto_duck_bgm", "beat_sync_cuts",
         "apply_template", "apply_style_clone",
+        "generate_voiceover_from_captions", "generate_bgm", "generate_sfx",
+        "generate_google_image", "generate_google_video",
     ]
 
     static var hybridDefinitions: [[String: Any]] {
@@ -177,7 +179,7 @@ extension MCPTools {
                  ["query": str("Optional Vietnamese or English keyword filter."),
                   "kind": ["type": "string", "enum": ["skill", "plugin"], "description": "Optional entry kind filter."]],
                  readOnly: true),
-        ] + resourceToolDefinitions
+        ] + resourceToolDefinitions + audioStudioToolDefinitions + googleMediaToolDefinitions
     }
 
     static func authorizeExternalWrite(model: EditorModel, sessionId: String?) throws {
@@ -1043,12 +1045,14 @@ extension MCPTools {
             ])
 
         default:
+            if let audioOut = try await callAudioStudioTool(name, args, model: model, who: who, draft: draft) { return audioOut }
+            if let googleOut = try await callGoogleMediaTool(name, args, model: model, who: who, draft: draft) { return googleOut }
             if let out = try await callResourceTool(name, args, model: model, who: who, draft: draft) { return out }
             return nil
         }
     }
 
-    private static func importExternalMediaFile(_ fileURL: URL, into model: EditorModel, draft: MCPDraft?) async throws -> MediaAsset {
+    static func importExternalMediaFile(_ fileURL: URL, into model: EditorModel, draft: MCPDraft?) async throws -> MediaAsset {
         let assets: [MediaAsset] = await withCheckedContinuation { cont in
             model.importFiles([fileURL], offerMatch: false) { cont.resume(returning: $0) }
         }

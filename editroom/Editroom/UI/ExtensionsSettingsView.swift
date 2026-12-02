@@ -365,249 +365,422 @@ private struct PluginCard: View {
     }
 }
 
-// MARK: - Integrations Settings Tab
+// MARK: - API & Local Models Content (Sub-tab 2 of AI & Connections)
 
-struct IntegrationsSettingsView: View {
+struct APIModelsSettingsContent: View {
     @State private var chatPrefs = ChatProviderPrefs.load()
+    @State private var geminiKey = (try? AppSecrets.shared.get(.geminiAPIKey)) ?? ""
+    @State private var openAIKey = (try? AppSecrets.shared.get(.openAIAPIKey)) ?? ""
+
+    @State private var testingProvider: AgentProviderKind?
+    @State private var testResults: [AgentProviderKind: AgentDiagnosticResult] = [:]
+    @State private var savedNote: (ok: Bool, text: String)?
+    @State private var copiedOllama = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            SettingsSection("Gemini API (Cloud · Mặc định gemini-4-hydrogen)") {
+                VStack(spacing: 0) {
+                    SettingsRow("Hướng dẫn", detail: "Lấy API Key miễn phí hoặc trả phí tại Google AI Studio rồi bấm Lưu & Test.") {
+                        PillButton(title: "Lấy API Key", prominent: false) {
+                            if let u = URL(string: "https://aistudio.google.com/apikey") { NSWorkspace.shared.open(u) }
+                        }
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Gemini API Key", detail: "Lưu an toàn trong macOS Keychain") {
+                        SecureField("AIza…", text: $geminiKey)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Gemini Model") {
+                        TextField("gemini-4-hydrogen", text: $chatPrefs.geminiModel)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    providerTestRow(.geminiAPI, buttonTitle: "Lưu & Test Gemini")
+                }
+            }
+
+            SettingsSection("OpenAI-Compatible API") {
+                VStack(spacing: 0) {
+                    SettingsRow("Hướng dẫn", detail: "Hỗ trợ OpenAI, OpenRouter, hoặc các endpoint chuẩn /v1/chat/completions.") { EmptyView() }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("OpenAI-Compatible Key") {
+                        SecureField("sk-…", text: $openAIKey)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Base URL") {
+                        TextField("https://api.openai.com/v1", text: $chatPrefs.openAIBaseURL)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Model") {
+                        TextField("gpt-4o", text: $chatPrefs.openAIModel)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    providerTestRow(.openAICompatible, buttonTitle: "Lưu & Test OpenAI")
+                }
+            }
+
+            SettingsSection("Ollama (Local trên chip Apple Silicon)") {
+                VStack(spacing: 0) {
+                    SettingsRow("Hướng dẫn", detail: "Chạy LLM hoàn toàn offline trên Mac. Mở Terminal chạy: ollama serve") {
+                        PillButton(title: copiedOllama ? "Đã copy" : "Copy lệnh", prominent: false) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString("ollama serve", forType: .string)
+                            copiedOllama = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedOllama = false }
+                        }
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Ollama Base URL") {
+                        TextField("http://127.0.0.1:11434/v1", text: $chatPrefs.ollamaBaseURL)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Ollama Model") {
+                        TextField("qwen2.5:14b", text: $chatPrefs.ollamaModel)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    providerTestRow(.ollama, buttonTitle: "Lưu & Test Ollama")
+                }
+            }
+
+            HStack(spacing: 12) {
+                PillButton(title: "Save API Keys & Models", prominent: true) { saveProviders() }
+                if let savedNote {
+                    Text(savedNote.text)
+                        .font(.system(size: 12))
+                        .foregroundStyle(savedNote.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func providerTestRow(_ kind: AgentProviderKind, buttonTitle: String) -> some View {
+        SettingsRow("Kiểm tra kết nối") {
+            HStack(spacing: 8) {
+                if let res = testResults[kind] {
+                    Text(res.headline)
+                        .font(.system(size: 11))
+                        .foregroundStyle(res.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.trailing)
+                }
+                if testingProvider == kind {
+                    ProgressView().controlSize(.small)
+                } else {
+                    PillButton(title: buttonTitle, prominent: false) {
+                        saveAndTest(kind)
+                    }
+                }
+            }
+        }
+    }
+
+    private func storeSecret(_ value: String, for key: SecretKey) throws {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            try AppSecrets.shared.delete(key)
+        } else {
+            try AppSecrets.shared.set(trimmed, for: key)
+        }
+    }
+
+    @discardableResult
+    private func saveProviders() -> Bool {
+        do {
+            try storeSecret(geminiKey, for: .geminiAPIKey)
+            try storeSecret(openAIKey, for: .openAIAPIKey)
+            try storeSecret(chatPrefs.openAIBaseURL, for: .openAIBaseURL)
+            try storeSecret(chatPrefs.ollamaBaseURL, for: .ollamaBaseURL)
+            chatPrefs.save()
+            savedNote = (true, "Đã lưu an toàn vào macOS Keychain.")
+            return true
+        } catch {
+            savedNote = (false, "Save failed: \(SecretRedactor.redact(error.localizedDescription))")
+            return false
+        }
+    }
+
+    private func saveAndTest(_ kind: AgentProviderKind) {
+        guard saveProviders() else { return }
+        testingProvider = kind
+        testResults[kind] = nil
+        let snapshot = chatPrefs
+        let keyOverride = kind == .geminiAPI ? geminiKey : (kind == .openAICompatible ? openAIKey : nil)
+        Task {
+            let res = await AgentDiagnosticsService.testAPIProvider(kind, prefs: snapshot, apiKey: keyOverride)
+            testResults[kind] = res
+            testingProvider = nil
+        }
+    }
+}
+
+// MARK: - Media & Engines Content (Sub-tab 3 of AI & Connections)
+
+struct MediaEnginesSettingsContent: View {
     @State private var comfyPrefs = ComfyConnectionPrefs.load()
     @State private var speechPrefs = SpeechPrefs.load()
     @State private var vlmPrefs = VLMIndexPrefs.load()
+    @State private var audioPrefs = AudioStudioPrefs.load()
+    @ObservedObject private var flowWatcher = FlowInboxWatcher.shared
 
-    @State private var geminiKey = (try? AppSecrets.shared.get(.geminiAPIKey)) ?? ""
-    @State private var openAIKey = (try? AppSecrets.shared.get(.openAIAPIKey)) ?? ""
     @State private var pexelsKey = (try? AppSecrets.shared.get(.pexelsAPIKey)) ?? ""
     @State private var pixabayKey = (try? AppSecrets.shared.get(.pixabayAPIKey)) ?? ""
     @State private var comfyToken = (try? AppSecrets.shared.get(.comfyAuthToken)) ?? ""
     @State private var comfyCFId = (try? AppSecrets.shared.get(.comfyCFClientId)) ?? ""
     @State private var comfyCFSecret = (try? AppSecrets.shared.get(.comfyCFClientSecret)) ?? ""
 
-    @State private var savedBanner: String?
+    @State private var savedBanner: (ok: Bool, text: String)?
     @State private var testingComfy = false
     @State private var comfyTestResult: (ok: Bool, text: String)?
-    @State private var galleryBanner: String?
+    @State private var whisperTestResult: AgentDiagnosticResult?
+    @State private var galleryBanner: (ok: Bool, text: String)?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                PageTitle("Integrations")
-                VStack(alignment: .leading, spacing: 20) {
-                    SettingsSection("AI Chat Providers") {
-                        VStack(spacing: 0) {
-                            SettingsRow("Antigravity 2.0 Model", detail: "Primary agent (`agy` CLI). Leave blank for auto.") {
-                                TextField("Auto (default)", text: $chatPrefs.antigravityModel)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("Gemini API Key", detail: "Stored in Keychain") {
-                                SecureField("AIza…", text: $geminiKey)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("Gemini Model") {
-                                TextField("gemini-2.5-flash", text: $chatPrefs.geminiModel)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("OpenAI-Compatible Key") {
-                                SecureField("sk-…", text: $openAIKey)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("OpenAI Base URL") {
-                                TextField("https://api.openai.com/v1", text: $chatPrefs.openAIBaseURL)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("OpenAI Model") {
-                                TextField("gpt-4o", text: $chatPrefs.openAIModel)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("Ollama Base URL") {
-                                TextField("http://127.0.0.1:11434/v1", text: $chatPrefs.ollamaBaseURL)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("Ollama Model") {
-                                TextField("qwen2.5:14b", text: $chatPrefs.ollamaModel)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
+        VStack(alignment: .leading, spacing: 20) {
+            SettingsSection("Free Stock Media APIs") {
+                VStack(spacing: 0) {
+                    SettingsRow("Pexels API Key", detail: pexelsKey.isEmpty ? "Not configured" : "Configured in Keychain") {
+                        SecureField("Pexels Key", text: $pexelsKey)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Pixabay API Key", detail: pixabayKey.isEmpty ? "Not configured" : "Configured in Keychain") {
+                        SecureField("Pixabay Key", text: $pixabayKey)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                }
+            }
+
+            SettingsSection("ComfyUI on Google Colab / Local MPS (Tunnel)") {
+                VStack(spacing: 0) {
+                    SettingsRow("Tunnel Mode") {
+                        Picker("", selection: $comfyPrefs.mode) {
+                            ForEach(ComfyTunnelMode.allCases) { m in
+                                Text(m.title).tag(m)
                             }
                         }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 240)
                     }
-
-                    SettingsSection("Free Stock Media APIs") {
-                        VStack(spacing: 0) {
-                            SettingsRow("Pexels API Key", detail: pexelsKey.isEmpty ? "Not configured" : "Configured in Keychain") {
-                                SecureField("Pexels Key", text: $pexelsKey)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("Pixabay API Key", detail: pixabayKey.isEmpty ? "Not configured" : "Configured in Keychain") {
-                                SecureField("Pixabay Key", text: $pixabayKey)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                        }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("ComfyUI Endpoint URL") {
+                        TextField("https://xxx.trycloudflare.com", text: $comfyPrefs.endpointURL)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
                     }
-
-                    SettingsSection("ComfyUI on Google Colab (Tunnel)") {
-                        VStack(spacing: 0) {
-                            SettingsRow("Tunnel Mode") {
-                                Picker("", selection: $comfyPrefs.mode) {
-                                    ForEach(ComfyTunnelMode.allCases) { m in
-                                        Text(m.title).tag(m)
-                                    }
-                                }
-                                .labelsHidden()
-                                .pickerStyle(.segmented)
+                    if comfyPrefs.mode == .ssh {
+                        Divider().overlay(Theme.stroke)
+                        SettingsRow("SSH Tunnel Command") {
+                            TextField("ssh -N -L 8188:127.0.0.1:8188 colab", text: $comfyPrefs.sshCommand)
+                                .textFieldStyle(.roundedBorder)
                                 .frame(width: 240)
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("ComfyUI Endpoint URL") {
-                                TextField("https://xxx.trycloudflare.com", text: $comfyPrefs.endpointURL)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                            if comfyPrefs.mode == .ssh {
-                                Divider().overlay(Theme.stroke)
-                                SettingsRow("SSH Tunnel Command") {
-                                    TextField("ssh -N -L 8188:127.0.0.1:8188 colab", text: $comfyPrefs.sshCommand)
-                                        .textFieldStyle(.roundedBorder)
-                                        .frame(width: 240)
-                                }
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("Auth Token (optional)") {
-                                SecureField("Bearer token", text: $comfyToken)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                            if comfyPrefs.mode == .cloudflare {
-                                Divider().overlay(Theme.stroke)
-                                SettingsRow("CF Access Client ID") {
-                                    SecureField("Optional", text: $comfyCFId)
-                                        .textFieldStyle(.roundedBorder)
-                                        .frame(width: 240)
-                                }
-                                Divider().overlay(Theme.stroke)
-                                SettingsRow("CF Access Secret") {
-                                    SecureField("Optional", text: $comfyCFSecret)
-                                        .textFieldStyle(.roundedBorder)
-                                        .frame(width: 240)
-                                }
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("Connection Check") {
-                                HStack(spacing: 8) {
-                                    if let res = comfyTestResult {
-                                        Text(res.text)
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(res.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C))
-                                            .lineLimit(1)
-                                    }
-                                    if testingComfy {
-                                        ProgressView().controlSize(.small)
-                                    } else {
-                                        PillButton(title: "Test Connection", prominent: false) { testComfy() }
-                                    }
-                                }
-                            }
                         }
                     }
-
-                    SettingsSection("ComfyUI Workflow Gallery") {
-                        VStack(spacing: 0) {
-                            ForEach(Array(ComfyUIClient.galleryPresets.enumerated()), id: \.element.id) { idx, preset in
-                                if idx > 0 { Divider().overlay(Theme.stroke) }
-                                SettingsRow(preset.name, detail: "\(preset.badge) · \(preset.recommendedVRAMGB)GB VRAM · \(preset.description)") {
-                                    PillButton(title: "Save JSON", prominent: false) {
-                                        do {
-                                            let url = try ComfyUIClient.shared.exportGalleryPreset(id: preset.id)
-                                            galleryBanner = "Saved \(url.lastPathComponent) to ComfyWorkflows/"
-                                        } catch {
-                                            galleryBanner = SecretRedactor.redact(error.localizedDescription)
-                                        }
-                                    }
-                                }
-                            }
-                            if let galleryBanner {
-                                Divider().overlay(Theme.stroke)
-                                HStack {
-                                    Text(galleryBanner)
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(Color(hex: 0x39B54A))
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                            }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Auth Token (optional)") {
+                        SecureField("Bearer token", text: $comfyToken)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    if comfyPrefs.mode == .cloudflare {
+                        Divider().overlay(Theme.stroke)
+                        SettingsRow("CF Access Client ID") {
+                            SecureField("Optional", text: $comfyCFId)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 240)
+                        }
+                        Divider().overlay(Theme.stroke)
+                        SettingsRow("CF Access Secret") {
+                            SecureField("Optional", text: $comfyCFSecret)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 240)
                         }
                     }
-
-                    SettingsSection("Smart A-Roll (Whisper Metal) & B-Roll VLM") {
-                        VStack(spacing: 0) {
-                            SettingsRow("Prefer Whisper (whisper-cli)", detail: "Pre-gated by AudioVAD") {
-                                Toggle("", isOn: $speechPrefs.preferWhisper)
-                                    .toggleStyle(.switch)
-                                    .labelsHidden()
-                                    .controlSize(.small)
-                                    .tint(Theme.accent)
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Connection Check") {
+                        HStack(spacing: 8) {
+                            if let res = comfyTestResult {
+                                Text(res.text)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(res.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C))
+                                    .lineLimit(1)
                             }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("Whisper Binary Path") {
-                                TextField("/opt/homebrew/bin/whisper-cli", text: $speechPrefs.whisperBinaryPath)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
+                            if testingComfy {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                PillButton(title: "Test Connection", prominent: false) { testComfy() }
                             }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("Whisper GGML Model") {
-                                TextField("ggml-large-v3-turbo.bin", text: $speechPrefs.whisperModelPath)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("A-Roll Language") {
-                                TextField("vi", text: $speechPrefs.whisperLanguage)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 120)
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("Local VLM Base URL", detail: "OpenAI-compatible /v1") {
-                                TextField("http://127.0.0.1:11434/v1", text: $vlmPrefs.vlmBaseURL)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                            Divider().overlay(Theme.stroke)
-                            SettingsRow("Local VLM Model") {
-                                TextField("qwen2.5vl:7b", text: $vlmPrefs.vlmModel)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 240)
-                            }
-                        }
-                    }
-
-                    HStack(spacing: 12) {
-                        PillButton(title: "Save Keys & Settings", prominent: true) { saveAll() }
-                        if let savedBanner {
-                            Text(savedBanner)
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color(hex: 0x39B54A))
                         }
                     }
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 16)
+
+            SettingsSection("ComfyUI Workflow Gallery") {
+                VStack(spacing: 0) {
+                    ForEach(Array(ComfyUIClient.galleryPresets.enumerated()), id: \.element.id) { idx, preset in
+                        if idx > 0 { Divider().overlay(Theme.stroke) }
+                        SettingsRow(preset.name, detail: "\(preset.badge) · \(preset.recommendedVRAMGB)GB VRAM · \(preset.description)") {
+                            PillButton(title: "Save JSON", prominent: false) {
+                                do {
+                                    let url = try ComfyUIClient.shared.exportGalleryPreset(id: preset.id)
+                                    galleryBanner = (true, "Saved \(url.lastPathComponent) to ComfyWorkflows/")
+                                } catch {
+                                    galleryBanner = (false, SecretRedactor.redact(error.localizedDescription))
+                                }
+                            }
+                        }
+                    }
+                    if let galleryBanner {
+                        Divider().overlay(Theme.stroke)
+                        HStack {
+                            Text(galleryBanner.text)
+                                .font(.system(size: 11))
+                                .foregroundStyle(galleryBanner.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C))
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                    }
+                }
+            }
+
+            SettingsSection("Smart A-Roll (Whisper Metal) & B-Roll VLM") {
+                VStack(spacing: 0) {
+                    SettingsRow("Prefer Whisper (whisper-cli)", detail: "Pre-gated by AudioVAD") {
+                        Toggle("", isOn: $speechPrefs.preferWhisper)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                            .controlSize(.small)
+                            .tint(Theme.accent)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Whisper Binary Path") {
+                        TextField("/opt/homebrew/bin/whisper-cli", text: $speechPrefs.whisperBinaryPath)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Whisper GGML Model") {
+                        TextField("ggml-large-v3-turbo.bin", text: $speechPrefs.whisperModelPath)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("A-Roll Language") {
+                        TextField("vi", text: $speechPrefs.whisperLanguage)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 120)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Whisper Status") {
+                        HStack(spacing: 8) {
+                            if let w = whisperTestResult {
+                                Text(w.headline)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(w.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5A93B))
+                                    .lineLimit(1)
+                            }
+                            PillButton(title: "Check Whisper", prominent: false) {
+                                saveAll()
+                                whisperTestResult = AgentDiagnosticsService.testWhisper(prefs: speechPrefs)
+                            }
+                        }
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Local VLM Base URL", detail: "OpenAI-compatible /v1") {
+                        TextField("http://127.0.0.1:11434/v1", text: $vlmPrefs.vlmBaseURL)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Local VLM Model") {
+                        TextField("qwen2.5vl:7b", text: $vlmPrefs.vlmModel)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                }
+            }
+
+            SettingsSection("AI Audio Studio & Google Flow Inbox") {
+                VStack(spacing: 0) {
+                    SettingsRow("Default TTS Engine") {
+                        Picker("", selection: $audioPrefs.ttsBackend) {
+                            ForEach(VoiceoverTTSBackend.allCases) { b in
+                                Text(b.label).tag(b)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Default BGM Engine") {
+                        Picker("", selection: $audioPrefs.bgmBackend) {
+                            ForEach(BGMGenerationBackend.allCases) { b in
+                                Text(b.label).tag(b)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 240)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Stable Audio Open 1.0 License", detail: "Commercial < $1M/yr revenue") {
+                        Toggle("", isOn: $audioPrefs.stableAudioLicenseAccepted)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                            .controlSize(.small)
+                            .tint(Theme.accent)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingsRow("Google Flow Inbox",
+                                detail: audioPrefs.flowInboxPath.isEmpty
+                                    ? "Chưa chọn thư mục tải về của trình duyệt"
+                                    : "\(audioPrefs.flowInboxPath) · \(flowWatcher.isWatching ? "Active (0% CPU)" : "Paused")") {
+                        HStack(spacing: 8) {
+                            PillButton(title: "Chọn thư mục…", prominent: false) { pickFlowInboxFolder() }
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 12) {
+                PillButton(title: "Save Media & Engines", prominent: true) { saveAll() }
+                if let savedBanner {
+                    Text(savedBanner.text)
+                        .font(.system(size: 12))
+                        .foregroundStyle(savedBanner.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C))
+                }
+            }
         }
+    }
+
+    private func pickFlowInboxFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        flowWatcher.configureFolder(url)
+        audioPrefs = AudioStudioPrefs.load()
+        savedBanner = (true, "Flow Inbox đang theo dõi \(url.lastPathComponent).")
     }
 
     private func storeSecret(_ value: String, for key: SecretKey) throws {
@@ -621,22 +794,18 @@ struct IntegrationsSettingsView: View {
 
     private func saveAll() {
         do {
-            try storeSecret(geminiKey, for: .geminiAPIKey)
-            try storeSecret(openAIKey, for: .openAIAPIKey)
-            try storeSecret(chatPrefs.openAIBaseURL, for: .openAIBaseURL)
-            try storeSecret(chatPrefs.ollamaBaseURL, for: .ollamaBaseURL)
             try storeSecret(pexelsKey, for: .pexelsAPIKey)
             try storeSecret(pixabayKey, for: .pixabayAPIKey)
             try storeSecret(comfyToken, for: .comfyAuthToken)
             try storeSecret(comfyCFId, for: .comfyCFClientId)
             try storeSecret(comfyCFSecret, for: .comfyCFClientSecret)
-            chatPrefs.save()
             comfyPrefs.save()
             speechPrefs.save()
             vlmPrefs.save()
-            savedBanner = "Saved securely."
+            audioPrefs.save()
+            savedBanner = (true, "Saved securely.")
         } catch {
-            savedBanner = "Save failed: \(error.localizedDescription)"
+            savedBanner = (false, "Save failed: \(SecretRedactor.redact(error.localizedDescription))")
         }
     }
 
@@ -650,6 +819,13 @@ struct IntegrationsSettingsView: View {
             comfyTestResult = (res.ok, res.message)
             testingComfy = false
         }
+    }
+}
+
+/// Backward-compatible wrapper routing legacy callers straight to `AI & Connections > Media & Engines`.
+struct IntegrationsSettingsView: View {
+    var body: some View {
+        AIConnectionsSettingsView(forcedSubTab: .media)
     }
 }
 

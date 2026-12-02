@@ -321,6 +321,9 @@ enum CompositionBuilder {
         hasher.combine(clip.speed)
         hasher.combine(clip.reversed)
         hasher.combine(clip.ramp)
+        hasher.combine(clip.filter)
+        hasher.combine(clip.transitionIn)
+        hasher.combine(clip.text.background)
     }
 
     /// Places one clip's media on a composition track, applying speed by scaling the inserted range.
@@ -441,9 +444,13 @@ enum TextRenderer {
         let shadow = style.showsShadow ? style.shadow : nil
         let outlineW = CGFloat(outline?.width ?? 0) * k
         let shadowReach = shadow.map { CGFloat($0.blur * 1.5 + $0.distance) * k } ?? 0
-        let pad = ceil(pt * 0.25 + outlineW + shadowReach)
+        let bg = style.showsBackground ? style.background : nil
+        let bgPadX = CGFloat(bg?.paddingX ?? 0) * k
+        let bgPadY = CGFloat(bg?.paddingY ?? 0) * k
+        let padX = ceil(max(pt * 0.25 + outlineW, bgPadX) + shadowReach)
+        let padY = ceil(max(pt * 0.25 + outlineW, bgPadY) + shadowReach)
         let tw = ceil(bounds.width), th = ceil(bounds.height)
-        let w = Int(tw + pad * 2), h = Int(th + pad * 2)
+        let w = Int(tw + padX * 2), h = Int(th + padY * 2)
         guard w > 0, h > 0, w < 16384, h < 16384,
               let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -451,13 +458,20 @@ enum TextRenderer {
         else { return nil }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-        let r = CGRect(x: pad, y: pad, width: tw, height: th)
+        let r = CGRect(x: padX, y: padY, width: tw, height: th)
         if let shadow {
-            // One shadow for the letters and their outline together, not one for each.
+            // One shadow for the badge pill, letters and outline together.
             let s = shadow.color
             ctx.setShadow(offset: CGSize(width: 0, height: -CGFloat(shadow.distance) * k), blur: CGFloat(shadow.blur) * k,
                           color: CGColor(srgbRed: s.r, green: s.g, blue: s.b, alpha: CGFloat(shadow.opacity)))
             ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+        if let bg {
+            let pillRect = CGRect(x: padX - bgPadX, y: padY - bgPadY, width: tw + bgPadX * 2, height: th + bgPadY * 2)
+            let radius = min(pillRect.height * 0.5, CGFloat(bg.cornerRadius) * k)
+            let bc = bg.color
+            NSColor(srgbRed: bc.r, green: bc.g, blue: bc.b, alpha: bc.a).setFill()
+            NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius).fill()
         }
         if let outline, outlineW > 0 {
             // A stroke centred on the letters' edge, drawn under them: what shows outside is half its width.

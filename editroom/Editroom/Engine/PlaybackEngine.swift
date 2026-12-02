@@ -731,21 +731,26 @@ final class PlaybackEngine {
             scrubPoolSize = size
             scrubPoolHDR = hdr
         }
-        let pool = scrubPool
+        let poolBox = UnsafeSendable(scrubPool)
+        let instBox = UnsafeSendable(instruction)
+        let jobBox = UnsafeSendable(job)
         let generation = scrubGeneration
         scrubQueue.async { [weak self] in
             var buffer: CVPixelBuffer?
-            if let pool { CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) }
+            if let pool = poolBox.value { CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) }
             if let buffer {
-                let image = job.still ?? TimelineCompositor.compose(instruction, at: job.time, output: size) { i, _ in job.pictures[i] }
+                let job = jobBox.value
+                let image = job.still ?? TimelineCompositor.compose(instBox.value, at: job.time, output: size) { i, _ in job.pictures[i] }
                 // Drawn and tagged as the player's frames are, so the viewer shows them in the same colours.
                 TimelineCompositor.render(image, to: buffer, size: size, hdr: hdr)
             }
+            let bufBox = UnsafeSendable(buffer)
+            let time = jobBox.value.time
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.scrubBusy = false
-                    if let buffer, generation == self.scrubGeneration { self.scrubReady = (buffer, job.time) }
+                    if let buffer = bufBox.value, generation == self.scrubGeneration { self.scrubReady = (buffer, time) }
                     self.drawScrubFrame()
                 }
             }

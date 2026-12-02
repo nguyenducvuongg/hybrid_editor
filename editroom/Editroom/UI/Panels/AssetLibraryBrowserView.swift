@@ -242,7 +242,7 @@ struct AssetLibraryBrowserView: View {
 
     private func canQuickApply(_ kind: AssetKind) -> Bool {
         switch kind {
-        case .lut, .transition, .element, .sfx, .bgm, .template: return true
+        case .lut, .transition, .filter, .element, .sfx, .bgm, .template: return true
         default: return false
         }
     }
@@ -284,7 +284,7 @@ struct AssetLibraryBrowserView: View {
                         }
                         statusBanner = "Applied \(rec.entry.name)"
                     case .transition:
-                        let kind: TransitionKind = rec.id.contains("dip") ? .dipToBlack : (rec.id.contains("wipe") ? .wipe : .dissolve)
+                        let kind = TransitionKind.fromAssetID(rec.id)
                         let dur = rec.entry.metadata.durationSec ?? 0.5
                         if let best = model.project.clips.first(where: { model.selection.contains($0.id) && $0.kind != .audio && model.project.previous(touching: $0) != nil }) {
                             model.setTransition(into: best.id, Transition(kind: kind, duration: dur))
@@ -293,15 +293,44 @@ struct AssetLibraryBrowserView: View {
                             model.addTransitionAtPlayhead()
                             statusBanner = "Applied transition near playhead"
                         }
+                    case .filter:
+                        let selected = model.selection
+                        guard !selected.isEmpty else {
+                            errorMessage = "Select a visual clip first to apply filter."
+                            return
+                        }
+                        let fnName = rec.entry.metadata.metalFunctionName ?? "filter_cinematic_glow"
+                        let intensity = rec.entry.metadata.defaultParameters?["intensity"] ?? 0.65
+                        model.mutate { p in
+                            for i in p.clips.indices where selected.contains(p.clips[i].id) && p.clips[i].kind != .audio && !p.isClipLocked(p.clips[i]) {
+                                p.clips[i].filter = ClipFilter(id: rec.id, metalFunctionName: fnName, intensity: intensity)
+                            }
+                        }
+                        statusBanner = "Applied \(rec.entry.name)"
                     case .element:
-                        model.addAtPlayhead(.text)
+                        if rec.id.contains("callout") {
+                            let dropTime = max(0, model.playhead)
+                            let dur = rec.entry.metadata.durationSec ?? 2.0
+                            let vTrack = model.project.freeTrack(.video, start: dropTime, duration: dur) ?? TrackToken.newVideo
+                            let clip = KeywordCalloutBuilder.makeClip(assetId: rec.id, trackID: vTrack, start: dropTime, duration: dur)
+                            model.insert([clip])
+                        } else {
+                            model.addAtPlayhead(.text)
+                        }
                         statusBanner = "Added \(rec.entry.name) at playhead"
                     case .sfx, .bgm:
-                        guard let path = detail.resolvedFilePath else {
+                        let resolvedURL: URL?
+                        if let path = detail.resolvedFilePath {
+                            resolvedURL = URL(fileURLWithPath: path)
+                        } else if rec.entry.kind == .sfx, rec.packRootPath == "builtin" {
+                            resolvedURL = try? ProceduralSFXSynthesizer.ensureFile(for: rec.id)
+                        } else {
+                            resolvedURL = nil
+                        }
+                        guard let url = resolvedURL else {
                             errorMessage = "Asset file not present locally."
                             return
                         }
-                        let url = URL(fileURLWithPath: path)
                         let dropTime = max(0, model.playhead)
                         model.importFiles([url], offerMatch: false) { assets in
                             guard let a = assets.first, let aTrack = model.project.audioTracks.last?.id,

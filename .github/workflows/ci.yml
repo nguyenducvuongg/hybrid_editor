@@ -1,4 +1,4 @@
-name: CI — Build & 10 Verification Suites (macOS)
+name: CI — Build & 14 Verification Suites (macOS)
 
 on:
   push:
@@ -46,6 +46,7 @@ jobs:
             SWIFT_ENABLE_EXPLICIT_MODULE_BUILD=NO \
             DEBUG_INFORMATION_FORMAT="" \
             GCC_GENERATE_DEBUGGING_SYMBOLS=NO \
+            SWIFT_ENABLE_BATCH_MODE=NO \
             OTHER_SWIFT_FLAGS='$(inherited) -disable-batch-mode' \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
@@ -70,7 +71,7 @@ jobs:
           path: /tmp/xcodebuild_ci.log
           if-no-files-found: ignore
 
-      - name: Run all 10 offline verification suites
+      - name: Run all 14 offline verification suites
         run: |
           BIN="/tmp/hybrid_edit_ci_dd/Build/Products/Release/Hybrid Editor.app/Contents/MacOS/Hybrid Editor"
           OUT="/tmp/ci_suites_out"
@@ -85,3 +86,7 @@ jobs:
           "$BIN" --ecosystem-v20-test
           "$BIN" --style-v21-test
           "$BIN" --clone-v22-test
+          "$BIN" --stability-v221-test
+          "$BIN" --polish-v23-test
+          "$BIN" --audio-gen-v23-test
+          "$BIN" --google-media-v23-test

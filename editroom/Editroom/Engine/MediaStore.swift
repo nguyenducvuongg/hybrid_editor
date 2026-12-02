@@ -569,22 +569,26 @@ final class MediaStore: ObservableObject {
     private func makeWaveform(_ id: UUID, _ rt: MediaRuntime) {
         guard let track = rt.audioTrack, !waveformJobs.contains(id) else { return }
         waveformJobs.insert(id)
-        let asset = rt.asset
-        Task.detached(priority: .userInitiated) {
-            // Made once per file and kept on disk, so reopening a project shows waveforms at once.
-            let cache = WaveformReader.cacheURL(for: asset.url)
-            var wf = WaveformReader.load(cache)
-            if wf == nil {
-                wf = await BlockingWork.run { WaveformReader.read(asset: asset, track: track) }
-                if let wf { WaveformReader.save(wf, to: cache) }
-            }
-            await MainActor.run { [weak self] in
-                // (Not from a file that has since been opened again.)
-                guard let self, self.runtimes[id] === rt else { return }
-                self.waveformJobs.remove(id)
-                if let wf { self.waveforms[id] = wf; self.reversedWaveforms[id] = nil }
-                self.notifyVisual()
-            }
+        let assetBox = UnsafeSendable(rt.asset)
+        let trackBox = UnsafeSendable(track)
+        let rtBox = UnsafeSendable(rt)
+        Task { @MainActor [weak self] in
+            let wf = await Task.detached(priority: .userInitiated) {
+                let asset = assetBox.value
+                // Made once per file and kept on disk, so reopening a project shows waveforms at once.
+                let cache = WaveformReader.cacheURL(for: asset.url)
+                var loaded = WaveformReader.load(cache)
+                if loaded == nil {
+                    loaded = await BlockingWork.run { WaveformReader.read(asset: asset, track: trackBox.value) }
+                    if let loaded { WaveformReader.save(loaded, to: cache) }
+                }
+                return loaded
+            }.value
+            // (Not from a file that has since been opened again.)
+            guard let self, self.runtimes[id] === rtBox.value else { return }
+            self.waveformJobs.remove(id)
+            if let wf { self.waveforms[id] = wf; self.reversedWaveforms[id] = nil }
+            self.notifyVisual()
         }
     }
 }

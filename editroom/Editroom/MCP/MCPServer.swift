@@ -11,6 +11,7 @@ final class MCPServer: ObservableObject {
     static let shared = MCPServer()
     nonisolated static let port: UInt16 = 47920
     nonisolated static var endpoint: String { "http://127.0.0.1:\(port)/mcp" }
+    nonisolated static func formatPort(_ port: UInt16) -> String { String(port) }
 
     struct Client: Identifiable {
         let id: String
@@ -21,6 +22,7 @@ final class MCPServer: ObservableObject {
     @Published private(set) var running = false
     @Published private(set) var problem: String?
     @Published private(set) var clients: [String: Client] = [:]
+    @Published private(set) var lastVerifiedHandshake: (clientName: String, at: Date)?
     @Published var enabled = UserDefaults.standard.object(forKey: "agentsEnabled") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(enabled, forKey: "agentsEnabled")
@@ -35,6 +37,8 @@ final class MCPServer: ObservableObject {
     private(set) var listeningPort: UInt16?
     /// Where this copy's own Magic runs reach it.
     var localEndpoint: String? { listeningPort.map { "http://127.0.0.1:\($0)/mcp" } }
+    var isPrimaryPort: Bool { listeningPort == Self.port }
+    var isSecondaryInstance: Bool { running && listeningPort != nil && listeningPort != Self.port }
 
     func attach(_ model: EditorModel) {
         self.model = model
@@ -106,12 +110,19 @@ final class MCPServer: ObservableObject {
             Task { @MainActor in
                 var buf = buffer
                 if let data { buf.append(data) }
-                if let request = HTTPRequest(buf) {
+                switch HTTPRequest.parse(buf) {
+                case .valid(let request):
                     await self.respond(conn, request)
-                } else if complete || error != nil || buf.count > 32 << 20 {
-                    conn.cancel()
-                } else {
-                    self.receive(conn, buffer: buf)
+                case .invalid:
+                    let body = Data("{\"error\":\"Bad Request\"}".utf8)
+                    let head = "HTTP/1.1 400 Bad Request\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+                    conn.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in conn.cancel() })
+                case .incomplete:
+                    if complete || error != nil || buf.count > 32 << 20 {
+                        conn.cancel()
+                    } else {
+                        self.receive(conn, buffer: buf)
+                    }
                 }
             }
         }
@@ -160,7 +171,7 @@ final class MCPServer: ObservableObject {
         // The Claude app, disconnected in Editroom's Settings: say so instead of working.
         if req.headers["x-editroom-from"] == "claude-app", AgentConnect.shared.claudeAppOff {
             guard json["id"] != nil else { return send("202 Accepted") }
-            let err = Self.error(json["id"], -32001, "Hybrid Editor is disconnected from Claude. To use it again, connect Claude in Hybrid Editor > Settings > AI & MCP.")
+            let err = Self.error(json["id"], -32001, "Hybrid Editor is disconnected from Claude. To use it again, connect Claude in Hybrid Editor > Settings > AI & Connections.")
             return send("200 OK", (try? JSONSerialization.data(withJSONObject: err)) ?? Data(), headers: ["Content-Type": "application/json"])
         }
         var session = req.headers["mcp-session-id"]
@@ -170,7 +181,9 @@ final class MCPServer: ObservableObject {
             let info = (json["params"] as? [String: Any])?["clientInfo"] as? [String: Any]
             // Magic's own agent isn't listed as a connected app.
             if draftToken == nil {
-                clients[session!] = Client(id: session!, name: Self.displayName(info?["name"] as? String ?? "Agent"), lastSeen: Date())
+                let name = Self.displayName(info?["name"] as? String ?? "Agent")
+                clients[session!] = Client(id: session!, name: name, lastSeen: Date())
+                lastVerifiedHandshake = (name, Date())
             }
         } else if draftToken == nil, let s = session {
             if clients[s] == nil { clients[s] = Client(id: s, name: "Agent", lastSeen: Date()) }
@@ -237,30 +250,69 @@ final class MCPServer: ObservableObject {
 
 /// Just enough HTTP/1.1 to read one request with a body.
 struct HTTPRequest {
+    enum ParseResult {
+        case incomplete
+        case invalid
+        case valid(HTTPRequest)
+    }
+
     let method: String
     let path: String
     let headers: [String: String]
     let body: Data
 
-    /// Nil until the whole request (headers and body) has arrived.
-    init?(_ data: Data) {
-        guard let end = data.range(of: Data("\r\n\r\n".utf8)) else { return nil }
-        guard let head = String(data: data[data.startIndex..<end.lowerBound], encoding: .utf8) else { return nil }
+    /// Validates `Content-Length`, rejecting negative, non-numeric, or oversized (> 32 MiB) values.
+    static func validateContentLength(_ raw: String?) -> Int? {
+        guard let raw else { return 0 }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }),
+              let length = Int(trimmed),
+              length >= 0,
+              length <= (32 << 20) else {
+            return nil
+        }
+        return length
+    }
+
+    static func parse(_ data: Data) -> ParseResult {
+        guard let end = data.range(of: Data("\r\n\r\n".utf8)) else { return .incomplete }
+        guard let head = String(data: data[data.startIndex..<end.lowerBound], encoding: .utf8) else { return .invalid }
         let lines = head.components(separatedBy: "\r\n")
         let parts = lines.first?.split(separator: " ") ?? []
-        guard parts.count >= 2 else { return nil }
+        guard parts.count >= 2 else { return .invalid }
         var h: [String: String] = [:]
         for line in lines.dropFirst() {
             guard let colon = line.firstIndex(of: ":") else { continue }
             h[line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
-        let length = Int(h["content-length"] ?? "0") ?? 0
+        if h["transfer-encoding"]?.lowercased().contains("chunked") == true {
+            return .invalid
+        }
+        guard let length = validateContentLength(h["content-length"]) else {
+            return .invalid
+        }
         let bodyStart = end.upperBound
-        guard data.count - (bodyStart - data.startIndex) >= length else { return nil }
-        method = String(parts[0])
-        path = String(parts[1])
-        headers = h
-        body = data[bodyStart..<(bodyStart + length)]
+        guard data.count - (bodyStart - data.startIndex) >= length else { return .incomplete }
+        return .valid(HTTPRequest(
+            method: String(parts[0]),
+            path: String(parts[1]),
+            headers: h,
+            body: data[bodyStart..<(bodyStart + length)]
+        ))
+    }
+
+    private init(method: String, path: String, headers: [String: String], body: Data) {
+        self.method = method
+        self.path = path
+        self.headers = headers
+        self.body = body
+    }
+
+    /// Nil until the whole valid request (headers and body) has arrived.
+    init?(_ data: Data) {
+        guard case .valid(let parsed) = Self.parse(data) else { return nil }
+        self = parsed
     }
 }
 
@@ -281,7 +333,11 @@ enum MCPHandler {
             return ok([
                 "protocolVersion": versions.contains(asked) ? asked : versions[0],
                 "capabilities": ["tools": ["listChanged": false]],
-                "serverInfo": ["name": "editroom", "title": "Hybrid Editor", "version": "2.0"],
+                "serverInfo": [
+                    "name": "editroom",
+                    "title": "Hybrid Editor",
+                    "version": (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "2.2.1",
+                ],
                 "instructions": MCPTools.instructions,
             ])
         case "ping":

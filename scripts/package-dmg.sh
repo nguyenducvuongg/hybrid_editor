@@ -29,11 +29,11 @@ done
 settings="$(xcodebuild -project "$PROJECT" -scheme "$SCHEME_NAME" -configuration Release -showBuildSettings 2>/dev/null || true)"
 if [[ -z "$VERSION" ]]; then
   VERSION="$(print -r -- "$settings" | awk -F' = ' '/ MARKETING_VERSION = /{print $2; exit}' | tr -d ' ')"
-  VERSION="${VERSION:-2.2.0}"
+  VERSION="${VERSION:-2.3.0}"
 fi
 if [[ -z "$BUILD_NUM" ]]; then
   BUILD_NUM="$(print -r -- "$settings" | awk -F' = ' '/ CURRENT_PROJECT_VERSION = /{print $2; exit}' | tr -d ' ')"
-  BUILD_NUM="${BUILD_NUM:-22}"
+  BUILD_NUM="${BUILD_NUM:-24}"
 fi
 
 WORK="$(mktemp -d /tmp/hybrid_editor_dmg_XXXXXX)"
@@ -95,7 +95,10 @@ ENC_SIG=""
 if [[ -n "${SPARKLE_ED_PRIVATE_KEY:-}" ]]; then
   SIGN_BIN="$(find /tmp/hybrid_edit_editroom_dd "$WORK" "$HOME/Library/Developer/Xcode/DerivedData" -name sign_update -type f 2>/dev/null | head -n 1 || true)"
   if [[ -n "$SIGN_BIN" && -x "$SIGN_BIN" ]]; then
-    ENC_SIG="$(print -r -- "$SPARKLE_ED_PRIVATE_KEY" | "$SIGN_BIN" --ed-key-file - "$DMG_PATH" 2>/dev/null || true)"
+    SIG_VAL="$(print -r -- "$SPARKLE_ED_PRIVATE_KEY" | "$SIGN_BIN" --ed-key-file - -p "$DMG_PATH" 2>/dev/null || true)"
+    if [[ -n "$SIG_VAL" ]]; then
+      ENC_SIG="sparkle:edSignature=\"$SIG_VAL\""
+    fi
   fi
 fi
 

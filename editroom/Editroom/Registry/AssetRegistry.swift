@@ -171,6 +171,45 @@ actor AssetRegistry {
         return try await database.stats()
     }
 
+    @discardableResult
+    func registerGeneratedAsset(
+        fileURL: URL,
+        kind: AssetKind,
+        name: String,
+        summary: String,
+        tags: [String],
+        metadata: AssetTechnicalMetadata = AssetTechnicalMetadata(),
+        license: String = "Generated",
+        projectId: UUID? = nil
+    ) async throws -> AssetEntry {
+        try await syncIfNeeded()
+        let standardized = fileURL.standardizedFileURL
+        let sha = try ResourcePackInstaller.sha256Hex(of: standardized)
+        let attrs = try FileManager.default.attributesOfItem(atPath: standardized.path)
+        let fileSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+        let entry = AssetEntry(
+            id: "generated:\(kind.rawValue)-\(HybridStorage.sha256Hex16(standardized.path))",
+            kind: kind,
+            name: name,
+            summary: summary,
+            tags: tags,
+            relativePath: standardized.lastPathComponent,
+            sha256: sha,
+            fileSizeBytes: fileSize,
+            metadata: metadata
+        )
+        try await database.upsertSingleAsset(
+            entry,
+            packId: "generated-media-local",
+            packName: "Generated Media",
+            origin: .extracted,
+            license: license,
+            rootPath: standardized.deletingLastPathComponent().path,
+            projectId: projectId
+        )
+        return entry
+    }
+
     private func synthesizeManifest(for pm: PluginManifest, at dir: URL) -> AssetManifest? {
         let fm = FileManager.default
         var entries: [AssetEntry] = []

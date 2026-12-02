@@ -112,11 +112,11 @@ enum BuiltInAssetSeeds: Sendable {
     static let manifest = AssetManifest(
         id: "builtin",
         name: "Hybrid Editor Core Resources",
-        version: "2.1.0",
+        version: "2.3.0",
         minAppVersion: "2.1.0",
         author: "Hybrid Editor",
         license: "MIT",
-        summary: "Built-in starter LUTs, templates, transitions, and Vietnamese creator elements",
+        summary: "Built-in starter LUTs, templates, GPU transitions, filters, SFX, and Vietnamese creator elements",
         origin: .builtIn,
         entries: [
             AssetEntry(
@@ -207,6 +207,72 @@ enum BuiltInAssetSeeds: Sendable {
                 metadata: AssetTechnicalMetadata(durationSec: 0.5, defaultParameters: ["duration": 0.5])
             ),
             AssetEntry(
+                id: "builtin:trans-exposure-flash",
+                kind: .transition,
+                name: "Nháy Sáng (Exposure Flash)",
+                summary: "Chuyển cảnh nháy sáng 4K60 Metal mượt mà hợp chuyển đoạn năng lượng cao",
+                tags: ["chuyển cảnh", "flash", "nháy sáng", "exposure", "riser", "metal", "transition"],
+                relativePath: "builtin/transitions/exposure_flash.json",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(durationSec: 0.4, metalFunctionName: "transition_exposure_flash", defaultParameters: ["duration": 0.4])
+            ),
+            AssetEntry(
+                id: "builtin:trans-whip-pan",
+                kind: .transition,
+                name: "Lia Máy Nhanh (Whip Pan)",
+                summary: "Chuyển cảnh lia ngang kèm nhòe chuyển động Metal hợp vlog & TikTok",
+                tags: ["chuyển cảnh", "whip", "pan", "lia máy", "whoosh", "metal", "transition"],
+                relativePath: "builtin/transitions/whip_pan.json",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(durationSec: 0.35, metalFunctionName: "transition_whip_pan", defaultParameters: ["duration": 0.35])
+            ),
+            AssetEntry(
+                id: "builtin:trans-zoom-blur",
+                kind: .transition,
+                name: "Zoom Blur Tâm Ảnh",
+                summary: "Phóng to nhòe hướng tâm chuyển cảnh cực nhanh bằng Metal GPU",
+                tags: ["chuyển cảnh", "zoom", "blur", "metal", "riser", "transition"],
+                relativePath: "builtin/transitions/zoom_blur.json",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(durationSec: 0.4, metalFunctionName: "transition_zoom_blur", defaultParameters: ["duration": 0.4])
+            ),
+            AssetEntry(
+                id: "builtin:trans-slide-push",
+                kind: .transition,
+                name: "Đẩy Khung Ngang (Slide Push)",
+                summary: "Đẩy mượt từ phải sang trái 60fps với viền đổ bóng nhẹ",
+                tags: ["chuyển cảnh", "slide", "push", "đẩy", "whoosh", "metal", "transition"],
+                relativePath: "builtin/transitions/slide_push.json",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(durationSec: 0.4, metalFunctionName: "transition_slide_push", defaultParameters: ["duration": 0.4])
+            ),
+            AssetEntry(
+                id: "builtin:filter-cinematic-glow",
+                kind: .filter,
+                name: "Hào Quang Điện Ảnh (Glow)",
+                summary: "Lọc bloom vùng sáng mềm mại chuẩn điện ảnh bằng Metal GPU",
+                tags: ["filter", "lọc", "glow", "halation", "điện ảnh", "metal"],
+                relativePath: "builtin/filters/cinematic_glow.json",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(metalFunctionName: "filter_cinematic_glow", defaultParameters: ["intensity": 0.65])
+            ),
+            AssetEntry(
+                id: "builtin:filter-crisp-vignette",
+                kind: .filter,
+                name: "Sắc Nét & Viền Tối (Vignette)",
+                summary: "Tăng độ nét nhẹ và nhấn tối viền khung tập trung vào chủ thể",
+                tags: ["filter", "lọc", "vignette", "crisp", "nét", "metal"],
+                relativePath: "builtin/filters/crisp_vignette.json",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(metalFunctionName: "filter_crisp_vignette", defaultParameters: ["intensity": 0.60])
+            ),
+            AssetEntry(
                 id: "builtin:elem-karaoke-vn",
                 kind: .element,
                 name: "Phụ Đề Karaoke Tiếng Việt",
@@ -216,6 +282,83 @@ enum BuiltInAssetSeeds: Sendable {
                 sha256: "builtin",
                 fileSizeBytes: 0,
                 metadata: AssetTechnicalMetadata(aspectRatio: "9:16")
+            ),
+            AssetEntry(
+                id: "builtin:elem-keyword-callout-yellow",
+                kind: .element,
+                name: "Thẻ Từ Khóa Vàng Nổi Bật",
+                summary: "Keyword Callout nền pill vàng đậm nổi bật cho video Shorts / Review",
+                tags: ["callout", "từ khóa", "keyword", "nhấn mạnh", "tiêu đề", "element"],
+                relativePath: "builtin/elements/keyword_callout_yellow.json",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(durationSec: 2.0, aspectRatio: "9:16")
+            ),
+            AssetEntry(
+                id: "builtin:elem-keyword-callout-red",
+                kind: .element,
+                name: "Thẻ Cảnh Báo Đỏ Nổi Bật",
+                summary: "Keyword Callout nền đỏ cảnh báo chốt hook hoặc thông số quan trọng",
+                tags: ["callout", "từ khóa", "cảnh báo", "hook", "red", "element"],
+                relativePath: "builtin/elements/keyword_callout_red.json",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(durationSec: 2.0, aspectRatio: "9:16")
+            ),
+            AssetEntry(
+                id: "builtin:elem-keyword-callout-glass",
+                kind: .element,
+                name: "Thẻ Kính Tối Tối Giản",
+                summary: "Keyword Callout nền kính tối hiện đại hợp video công nghệ & giáo dục",
+                tags: ["callout", "từ khóa", "glass", "tối giản", "tech", "element"],
+                relativePath: "builtin/elements/keyword_callout_glass.json",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(durationSec: 2.0, aspectRatio: "16:9")
+            ),
+            AssetEntry(
+                id: "builtin:sfx-whoosh",
+                kind: .sfx,
+                name: "Whoosh Lướt Nhanh",
+                summary: "Tiếng gió lướt mượt khớp Whip Pan & Slide Push (< 50ms)",
+                tags: ["sfx", "whoosh", "lướt", "chuyển cảnh", "âm thanh"],
+                relativePath: "builtin/sfx/whoosh.wav",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(durationSec: 0.44)
+            ),
+            AssetEntry(
+                id: "builtin:sfx-pop",
+                kind: .sfx,
+                name: "Pop Nhấn Từ Khóa",
+                summary: "Tiếng bật pop gọn khớp Keyword Callout & Punch-In Zoom",
+                tags: ["sfx", "pop", "callout", "zoom", "âm thanh"],
+                relativePath: "builtin/sfx/pop.wav",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(durationSec: 0.20)
+            ),
+            AssetEntry(
+                id: "builtin:sfx-riser",
+                kind: .sfx,
+                name: "Riser Dâng Cao",
+                summary: "Tiếng dâng cao kịch tính khớp Exposure Flash & Zoom Blur",
+                tags: ["sfx", "riser", "flash", "kịch tính", "âm thanh"],
+                relativePath: "builtin/sfx/riser.wav",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(durationSec: 0.48)
+            ),
+            AssetEntry(
+                id: "builtin:sfx-click",
+                kind: .sfx,
+                name: "Click Mối Cắt Gọn",
+                summary: "Tiếng bấm nhẹ tinh tế khớp Dissolve & Wipe chuyển đoạn",
+                tags: ["sfx", "click", "bấm", "gọn", "âm thanh"],
+                relativePath: "builtin/sfx/click.wav",
+                sha256: "builtin",
+                fileSizeBytes: 0,
+                metadata: AssetTechnicalMetadata(durationSec: 0.12)
             ),
         ]
     )

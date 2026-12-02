@@ -3,9 +3,11 @@ import UniformTypeIdentifiers
 
 enum LibraryTab: String, CaseIterable, Identifiable {
     case media = "Media"
+    case script = "Script"
     case broll = "B-Roll"
     case assets = "Assets"
     case styles = "Styles"
+    case studio = "Studio"
     case stock = "Stock"
 
     var id: String { rawValue }
@@ -13,9 +15,11 @@ enum LibraryTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .media: return "film"
+        case .script: return "doc.text"
         case .broll: return "magnifyingglass.circle"
         case .assets: return "square.grid.2x2"
         case .styles: return "wand.and.stars"
+        case .studio: return "sparkles.rectangle.stack"
         case .stock: return "globe"
         }
     }
@@ -141,6 +145,9 @@ struct LibraryView: View {
             if activeTab == .stock {
                 StockLibraryView(model: model)
                     .padding(.top, 10)
+            } else if activeTab == .script {
+                TranscriptEditorView(model: model, media: media)
+                    .padding(.top, 10)
             } else if activeTab == .broll {
                 BRollBrowserView(model: model)
                     .padding(.top, 10)
@@ -149,6 +156,9 @@ struct LibraryView: View {
                     .padding(.top, 10)
             } else if activeTab == .styles {
                 StyleLibraryView(model: model)
+                    .padding(.top, 10)
+            } else if activeTab == .studio {
+                GenerativeStudioContainerView(model: model)
                     .padding(.top, 10)
             } else {
             ScrollViewReader { proxy in

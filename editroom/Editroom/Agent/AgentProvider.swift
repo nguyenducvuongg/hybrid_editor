@@ -424,7 +424,7 @@ final class GeminiHTTPProvider: AgentProvider, @unchecked Sendable {
             throw AgentProviderError.missingCredentials("Gemini API key is missing in Settings.")
         }
 
-        let modelName = request.modelId.isEmpty ? "gemini-2.5-flash" : request.modelId
+        let modelName = request.modelId.isEmpty ? "gemini-4-hydrogen" : request.modelId
         guard let url = URL(string: "\(baseURL)/\(modelName):generateContent") else {
             throw AgentProviderError.invalidResponse("Invalid Gemini model URL.")
         }
@@ -554,13 +554,53 @@ final class CLIProcessAgentProvider: AgentProvider, @unchecked Sendable {
         self.cliPathProvider = cliPathProvider
     }
 
+    static let defaultTimeoutSeconds: Int = 240
+
+    static func buildCLIArguments(
+        kind: AgentProviderKind,
+        promptPayload: String,
+        modelId: String,
+        timeoutSeconds: Int = 180
+    ) -> [String] {
+        switch kind {
+        case .antigravity:
+            var args = [
+                "--output-format", "text",
+                "--mode", "auto",
+                "--dangerously-skip-permissions",
+                "--disable-slash-commands",
+                "--print-timeout", "\(max(30, timeoutSeconds))s",
+            ]
+            let cleanModel = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanModel.isEmpty, cleanModel.lowercased() != "auto" {
+                args += ["--model", cleanModel]
+            }
+            args.append("--print=\(promptPayload)")
+            return args
+        case .claudeCLI:
+            return ["-p", promptPayload, "--output-format", "text"]
+        default:
+            return ["exec", promptPayload]
+        }
+    }
+
     private final class ProcessState: @unchecked Sendable {
         private let lock = NSLock()
         private var proc: Process?
-        private var buf = Data()
+        private var outBuf = Data()
+        private var errBuf = Data()
+        private var timedOut = false
 
         func setProcess(_ p: Process?) {
             lock.lock(); proc = p; lock.unlock()
+        }
+
+        func markTimedOut() {
+            lock.lock(); timedOut = true; lock.unlock()
+        }
+
+        func didTimeOut() -> Bool {
+            lock.lock(); defer { lock.unlock() }; return timedOut
         }
 
         func terminate() {
@@ -568,13 +608,17 @@ final class CLIProcessAgentProvider: AgentProvider, @unchecked Sendable {
             p?.terminate()
         }
 
-        func append(_ data: Data) {
-            lock.lock(); buf.append(data); lock.unlock()
+        func appendOut(_ data: Data) {
+            lock.lock(); outBuf.append(data); lock.unlock()
         }
 
-        func text() -> String {
-            lock.lock(); let d = buf; lock.unlock()
-            return String(data: d, encoding: .utf8) ?? ""
+        func appendErr(_ data: Data) {
+            lock.lock(); errBuf.append(data); lock.unlock()
+        }
+
+        func combinedText() -> (out: String, err: String) {
+            lock.lock(); let o = outBuf; let e = errBuf; lock.unlock()
+            return (String(data: o, encoding: .utf8) ?? "", String(data: e, encoding: .utf8) ?? "")
         }
     }
 
@@ -586,7 +630,7 @@ final class CLIProcessAgentProvider: AgentProvider, @unchecked Sendable {
         guard let cliURL = await cliPathProvider() else {
             if kind == .antigravity {
                 throw AgentProviderError.cliUnavailable(
-                    "Antigravity 2.0 CLI (`agy`) was not found. Install Antigravity or connect in Settings > AI & MCP."
+                    "Antigravity 2.0 CLI (`agy`) was not found. Install Antigravity or connect in Settings > AI & Connections."
                 )
             }
             throw AgentProviderError.cliUnavailable("\(displayName) executable was not found on this Mac.")
@@ -602,7 +646,8 @@ final class CLIProcessAgentProvider: AgentProvider, @unchecked Sendable {
         let mcpNote = """
         Hybrid Editor live MCP endpoint: \(mcpEndpoint) (server name: "editroom").
         IMPORTANT: Edit the currently open Hybrid Editor timeline EXCLUSIVELY through the `editroom` MCP tools \
-        (start with `get_project` and `list_media`, wrap multi-step edits with `agent_turn` / `begin_turn` + `commit_turn` if modifying directly, or direct edit tools). \
+        (start with `get_project` and `list_media`; when grouping multiple edits, wrap them with \
+        `begin_agent_turn` + `commit_agent_turn` / `rollback_agent_turn`). \
         Do NOT inspect or modify application source files on disk.
         """
         let promptPayload = [
@@ -614,29 +659,16 @@ final class CLIProcessAgentProvider: AgentProvider, @unchecked Sendable {
             .filter { !$0.isEmpty }
             .joined(separator: "\n\n")
 
-        let args: [String]
-        switch kind {
-        case .antigravity:
-            var a = [
-                "--print",
-                "--output-format", "text",
-                "--mode", "auto",
-                "--dangerously-skip-permissions",
-            ]
-            let modelId = request.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !modelId.isEmpty, modelId.lowercased() != "auto" {
-                a += ["--model", modelId]
-            }
-            a.append(promptPayload)
-            args = a
-        case .claudeCLI:
-            args = ["-p", promptPayload, "--output-format", "text"]
-        default:
-            args = ["exec", promptPayload]
-        }
+        let args = Self.buildCLIArguments(
+            kind: kind,
+            promptPayload: promptPayload,
+            modelId: request.modelId,
+            timeoutSeconds: 180
+        )
 
         let state = ProcessState()
-        let (status, stdout): (Int32, String) = try await withTaskCancellationHandler {
+        let timeoutSec = Self.defaultTimeoutSeconds
+        let (status, stdout, timedOut): (Int32, String, Bool) = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { cont in
                 DispatchQueue.global(qos: .userInitiated).async {
                     let p = Process()
@@ -644,7 +676,25 @@ final class CLIProcessAgentProvider: AgentProvider, @unchecked Sendable {
                     p.arguments = args
                     p.currentDirectoryURL = HybridStorage.subdir("Magic")
                     var env = ProcessInfo.processInfo.environment
-                    env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (env["PATH"] ?? "")
+                    let home = FileManager.default.homeDirectoryForCurrentUser.path
+                    let extraPaths = [
+                        "\(home)/.gemini/antigravity/bin",
+                        "\(home)/.antigravity/antigravity/bin",
+                        "\(home)/Library/Application Support/Antigravity/bin",
+                        "\(home)/.local/bin",
+                        "/opt/homebrew/bin",
+                        "/usr/local/bin",
+                        "/usr/bin",
+                        "/bin",
+                        "/usr/sbin",
+                        "/sbin",
+                    ]
+                    let existing = (env["PATH"] ?? "").split(separator: ":").map(String.init)
+                    var merged = extraPaths
+                    for entry in existing where !merged.contains(entry) {
+                        merged.append(entry)
+                    }
+                    env["PATH"] = merged.joined(separator: ":")
                     p.environment = env
                     p.standardInput = FileHandle.nullDevice
 
@@ -659,32 +709,54 @@ final class CLIProcessAgentProvider: AgentProvider, @unchecked Sendable {
                             handle.readabilityHandler = nil
                             return
                         }
-                        state.append(chunk)
+                        state.appendOut(chunk)
                         if let str = String(data: chunk, encoding: .utf8), !str.isEmpty {
                             onEvent(.textDelta(str))
                         }
                     }
 
+                    errPipe.fileHandleForReading.readabilityHandler = { handle in
+                        let chunk = handle.availableData
+                        if chunk.isEmpty {
+                            handle.readabilityHandler = nil
+                            return
+                        }
+                        state.appendErr(chunk)
+                    }
+
+                    let watchdog = DispatchWorkItem {
+                        state.markTimedOut()
+                        state.terminate()
+                    }
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .seconds(timeoutSec), execute: watchdog)
+
                     state.setProcess(p)
                     do {
                         try p.run()
-                        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
                         p.waitUntilExit()
+                        watchdog.cancel()
                         outPipe.fileHandleForReading.readabilityHandler = nil
-                        let remaining = outPipe.fileHandleForReading.readDataToEndOfFile()
-                        if !remaining.isEmpty {
-                            state.append(remaining)
-                            if let str = String(data: remaining, encoding: .utf8), !str.isEmpty {
+                        errPipe.fileHandleForReading.readabilityHandler = nil
+                        let remOut = outPipe.fileHandleForReading.readDataToEndOfFile()
+                        if !remOut.isEmpty {
+                            state.appendOut(remOut)
+                            if let str = String(data: remOut, encoding: .utf8), !str.isEmpty {
                                 onEvent(.textDelta(str))
                             }
                         }
-                        let combinedOut = state.text()
-                        let finalText = combinedOut.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            ? (String(data: errData, encoding: .utf8) ?? "")
-                            : combinedOut
-                        cont.resume(returning: (p.terminationStatus, finalText))
+                        let remErr = errPipe.fileHandleForReading.readDataToEndOfFile()
+                        if !remErr.isEmpty {
+                            state.appendErr(remErr)
+                        }
+                        let texts = state.combinedText()
+                        let finalText = texts.out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? texts.err
+                            : texts.out
+                        cont.resume(returning: (p.terminationStatus, finalText, state.didTimeOut()))
                     } catch {
+                        watchdog.cancel()
                         outPipe.fileHandleForReading.readabilityHandler = nil
+                        errPipe.fileHandleForReading.readabilityHandler = nil
                         cont.resume(throwing: error)
                     }
                 }
@@ -694,6 +766,11 @@ final class CLIProcessAgentProvider: AgentProvider, @unchecked Sendable {
         }
 
         try Task.checkCancellation()
+        if timedOut {
+            throw AgentProviderError.cliUnavailable(
+                "\(displayName) timed out after \(timeoutSec)s. Verify CLI sign-in / authentication in Terminal or Settings > AI & Connections."
+            )
+        }
         guard status == 0 else {
             throw AgentProviderError.cliUnavailable("\(displayName) exited \(status): \(SecretRedactor.redact(String(stdout.prefix(240))))")
         }

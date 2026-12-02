@@ -254,6 +254,87 @@ actor AssetDatabase {
         try stepDone(stmt)
     }
 
+    /// Upserts a single generated asset entry cleanly (creating its owning pack row if needed) and updates FTS5.
+    func upsertSingleAsset(
+        _ entry: AssetEntry,
+        packId: String,
+        packName: String,
+        origin: AssetOrigin,
+        license: String,
+        rootPath: String,
+        projectId: UUID? = nil
+    ) throws {
+        let now = Int64(Date().timeIntervalSince1970)
+        try execute("BEGIN IMMEDIATE;")
+        do {
+            let packSQL = """
+            INSERT OR IGNORE INTO asset_packs (pack_id, name, version, origin, author, license, root_path, installed_at)
+            VALUES (?, ?, '2.3.0', ?, 'Hybrid Editor', ?, ?, ?);
+            """
+            let packStmt = try prepare(packSQL)
+            defer { sqlite3_finalize(packStmt) }
+            bindText(packStmt, index: 1, value: packId)
+            bindText(packStmt, index: 2, value: packName)
+            bindText(packStmt, index: 3, value: origin.rawValue)
+            bindText(packStmt, index: 4, value: license)
+            bindText(packStmt, index: 5, value: rootPath)
+            sqlite3_bind_int64(packStmt, 6, now)
+            try stepDone(packStmt)
+
+            let delStmt = try prepare("DELETE FROM assets WHERE asset_id = ?;")
+            defer { sqlite3_finalize(delStmt) }
+            bindText(delStmt, index: 1, value: entry.id)
+            try stepDone(delStmt)
+
+            let insSQL = """
+            INSERT INTO assets (
+                asset_id, pack_id, project_id, domain, kind,
+                name, name_folded, summary, summary_folded, tags_text, tags_folded,
+                relative_path, preview_path, sha256, file_size_bytes,
+                duration_sec, bpm, aspect_ratio, template_cat, slot_count,
+                metadata_json, usage_count, is_favorite, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?);
+            """
+            let insStmt = try prepare(insSQL)
+            defer { sqlite3_finalize(insStmt) }
+            let tagsText = entry.tags.joined(separator: " ")
+            let metaData = try encoder.encode(entry.metadata)
+            let metaJSON = String(data: metaData, encoding: .utf8) ?? "{}"
+
+            bindText(insStmt, index: 1, value: entry.id)
+            bindText(insStmt, index: 2, value: packId)
+            bindOptionalText(insStmt, index: 3, value: projectId?.uuidString)
+            bindText(insStmt, index: 4, value: entry.kind.domain.rawValue)
+            bindText(insStmt, index: 5, value: entry.kind.rawValue)
+            bindText(insStmt, index: 6, value: entry.name)
+            bindText(insStmt, index: 7, value: VietnameseTextNormalizer.fold(entry.name))
+            bindText(insStmt, index: 8, value: entry.summary)
+            bindText(insStmt, index: 9, value: VietnameseTextNormalizer.fold(entry.summary))
+            bindText(insStmt, index: 10, value: tagsText)
+            bindText(insStmt, index: 11, value: VietnameseTextNormalizer.fold(tagsText))
+            bindText(insStmt, index: 12, value: entry.relativePath)
+            bindOptionalText(insStmt, index: 13, value: entry.previewRelativePath)
+            bindText(insStmt, index: 14, value: entry.sha256)
+            sqlite3_bind_int64(insStmt, 15, entry.fileSizeBytes)
+            bindOptionalDouble(insStmt, index: 16, value: entry.metadata.durationSec)
+            bindOptionalDouble(insStmt, index: 17, value: entry.metadata.bpm)
+            bindOptionalText(insStmt, index: 18, value: entry.metadata.aspectRatio)
+            bindOptionalText(insStmt, index: 19, value: entry.metadata.templateSummary?.category.rawValue)
+            if let slots = entry.metadata.templateSummary?.slotCount {
+                sqlite3_bind_int(insStmt, 20, Int32(slots))
+            } else {
+                sqlite3_bind_null(insStmt, 20)
+            }
+            bindText(insStmt, index: 21, value: metaJSON)
+            sqlite3_bind_int64(insStmt, 22, now)
+            try stepDone(insStmt)
+            try execute("COMMIT;")
+        } catch {
+            try? execute("ROLLBACK;")
+            throw error
+        }
+    }
+
     func search(_ q: AssetSearchQuery) throws -> [AssetRecord] {
         let clampedLimit = max(1, min(200, q.limit))
         let ftsExpr = VietnameseTextNormalizer.safeFTSQuery(q.query)

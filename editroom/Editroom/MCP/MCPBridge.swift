@@ -40,8 +40,18 @@ enum MCPBridge {
             return (body, status)
         }
 
-        /// The agent's hello, answered here while Editroom was closed: given to Editroom once it's open, so
-        /// it knows which agent this is (its name on the cursor).
+        /// Runs on the main thread inside the `--mcp` stdio CLI bridge (`AppMain`), so we hop safely if needed.
+        func handleHandshakeOffline(_ json: [String: Any], id: Any) -> [String: Any] {
+            if Thread.isMainThread {
+                return MainActor.assumeIsolated { MCPHandler.handshake(json) }
+                    ?? ["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Method not found"]]
+            }
+            return DispatchQueue.main.sync {
+                MCPHandler.handshake(json)
+            } ?? ["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Method not found"]]
+        }
+        /// The agent's hello, answered here while Hybrid Editor was closed: handed over once it opens so
+        /// it knows which agent is calling.
         var heldHello: Data?
 
         func launchApp() {
@@ -72,9 +82,8 @@ enum MCPBridge {
                 } else if status == 0 {
                     if method == "initialize" { heldHello = data }
                     // A reply to something asked of the agent (no method) or a notification needs no answer.
-                    if !method.isEmpty, id != nil {
-                        let answer = MainActor.assumeIsolated { MCPHandler.handshake(json) }
-                            ?? ["jsonrpc": "2.0", "id": id ?? NSNull(), "error": ["code": -32601, "message": "Method not found: \(method)"]]
+                    if !method.isEmpty, let reqId = id {
+                        let answer = handleHandshakeOffline(json, id: reqId)
                         reply = try? JSONSerialization.data(withJSONObject: answer)
                     }
                 } else {
@@ -112,7 +121,7 @@ enum MCPBridge {
             }
             if reply == nil, id != nil {
                 let err: [String: Any] = ["jsonrpc": "2.0", "id": id ?? NSNull(),
-                                          "error": ["code": -32000, "message": "Editroom isn't answering. Open Editroom and turn on AI Agents (Editroom menu > AI Agents…)."]]
+                                          "error": ["code": -32000, "message": "Hybrid Editor isn't answering. Open Hybrid Editor and turn on AI Agents in Hybrid Editor > Settings > AI & Connections."]]
                 reply = try? JSONSerialization.data(withJSONObject: err)
             }
             if let reply, id != nil, var out = String(data: reply, encoding: .utf8) {

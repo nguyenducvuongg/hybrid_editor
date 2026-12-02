@@ -118,8 +118,47 @@ extension EditorModel {
         incomingSelection.subtract(ids)
     }
 
+    /// Moves any held Generated Media (Audio/Google/Flow) beside a newly saved project.
+    func adoptHeldGeneratedMedia(projectDir: URL) {
+        let heldRootPath = GenerativeMediaStorage.heldRoot.standardizedFileURL.path
+        let prefix = heldRootPath.hasSuffix("/") ? heldRootPath : heldRootPath + "/"
+        let destRoot = projectDir.appendingPathComponent("Generated Media", isDirectory: true)
+        let fm = FileManager.default
+        var moved = Set<UUID>()
+        for i in project.assets.indices {
+            let assetPath = URL(fileURLWithPath: project.assets[i].path).standardizedFileURL.path
+            guard assetPath.hasPrefix(prefix) else { continue }
+            let rel = String(assetPath.dropFirst(prefix.count))
+            let from = URL(fileURLWithPath: assetPath)
+            let desired = destRoot.appendingPathComponent(rel)
+            try? fm.createDirectory(at: desired.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let to = Self.unused(desired)
+            guard (try? fm.moveItem(at: from, to: to)) != nil else { continue }
+            repointAsset(at: i, to: to.standardizedFileURL.path)
+            moved.insert(project.assets[i].id)
+        }
+        if !moved.isEmpty { Task { await reopenMovedMedia(moved) } }
+    }
+
+    /// Shows an incoming placeholder card in Media while an async generative/watch-folder asset arrives.
+    func beginGenerativePlaceholder() -> UUID {
+        let id = UUID()
+        incomingFiles.append(id)
+        mediaReveal = MediaReveal(target: .incoming(id))
+        beginWaitingForFiles()
+        return id
+    }
+
+    /// Removes the incoming placeholder once generation/import completes or fails.
+    func finishGenerativePlaceholder(_ id: UUID) {
+        incomingFiles.removeAll { $0 == id }
+        incomingSelection.remove(id)
+        endWaitingForFiles()
+    }
+
     /// The project is being saved to `projectDir`: copies held for it move into its "From Photos" folder.
     func adoptHeldMedia(projectDir: URL) {
+        adoptHeldGeneratedMedia(projectDir: projectDir)
         let held = Self.heldMediaFolder.standardizedFileURL.path + "/"
         let dest = projectDir.appendingPathComponent("From Photos", isDirectory: true)
         let fm = FileManager.default

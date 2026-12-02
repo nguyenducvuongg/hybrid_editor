@@ -36,7 +36,7 @@ jobs:
       - name: Install FFmpeg CLI fixture dependency
         run: brew install ffmpeg
 
-      - name: Build Hybrid Editor (Release) & verify all 10 suites
+      - name: Build Hybrid Editor (Release) & verify all 14 suites
         run: |
           set +e
           xcodebuild \
@@ -51,6 +51,7 @@ jobs:
             SWIFT_ENABLE_EXPLICIT_MODULE_BUILD=NO \
             DEBUG_INFORMATION_FORMAT="" \
             GCC_GENERATE_DEBUGGING_SYMBOLS=NO \
+            SWIFT_ENABLE_BATCH_MODE=NO \
             OTHER_SWIFT_FLAGS='$(inherited) -disable-batch-mode' \
             CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build 2>&1 | tee /tmp/xcodebuild_rel.log
           XC_RC=${PIPESTATUS[0]}
@@ -77,6 +78,10 @@ jobs:
           "$BIN" --ecosystem-v20-test
           "$BIN" --style-v21-test
           "$BIN" --clone-v22-test
+          "$BIN" --stability-v221-test
+          "$BIN" --polish-v23-test
+          "$BIN" --audio-gen-v23-test
+          "$BIN" --google-media-v23-test
 
       - name: Upload build log on failure
         if: failure()
@@ -115,10 +120,11 @@ jobs:
             ## Hybrid Editor ${{ github.ref_name }} (macOS Apple Silicon — Open-Source Beta)
 
             ### Highlights
-            - **Asset Registry & Style Extractor (`v2.1`):** SQLite WAL + FTS5 catalog with Vietnamese diacritic folding (`0.22 ms` lookup), Apple Security-Scoped Bookmarks (`MediaBookmarkStore`), Metal NV12 zero-copy shot boundary detection, HDR-safe `17×17×17` `.cube` LUT approximator, and portable `StylePackBundle`.
-            - **Slot-Based Templates & Controlled Style Clone (`v2.2`):** `TemplateInstantiator` supporting all 4 `SlotFitPolicy` modes + downstream ripple, `StyleClonePlanner` with 5 intensity sliders (`Pacing`, `Transitions`, `Color`, `Audio`, `Captions`) and 120Hz CoreAnimation `StyleDiffOverlayLayer`, Clip Lock (`⌥L`), and optimistic concurrency (`expected_revision` → `REVISION_CONFLICT`).
-            - **Unified Apple HIG AI Studio & Vietnamese Creator Suite:** Antigravity 2.0 (`agy`) primary agent (`⌘L`) with responsive full-height dock, Word-level Karaoke/CapCut captions, BGM auto-ducking, beat-sync cuts, visual B-Roll browser, Apple Vision Auto-Reframe (`16:9 → 9:16`), and ComfyUI workflow runner.
-            - **10 Offline Verification Suites Passing:** All 10 suites (`--hybrid-test`, `--extensions-test`, `--media-providers-test`, `--smart-editing-test`, `--hardening-4k-test`, `--creator-v12-test`, `--studio-v13-test`, `--ecosystem-v20-test`, `--style-v21-test`, `--clone-v22-test`) verified on Apple Silicon before packaging.
+            - **Stability, Onboarding & Unified Settings (`v2.2.1` / `CP-2.3`–`CP-2.4`):** Fixed Antigravity `agy` CLI `--print=` flag handling, CoreAudio & timer safety in `AudioStream`, MCP HTTP hardening & `.before-editroom` backups, consolidated `AI & Connections` settings (`Agents & MCP`, `API & Local Models`, `Media & Engines`) with live connection tests, and 3-step First-Launch Quick-Start wizard.
+            - **Script-Driven Cut & Metal FX (`v2.3` / `CP-3.1`–`CP-3.2`):** Transcript-synced A-roll/B-roll ripple-delete with `12ms` audio crossfades, Auto Punch-In `1.12x` face-centered stitching, 5 Metal compute transitions & filters at `4K60`, and `AutoSFXEngine` (`< 50ms` alignment).
+            - **AI Audio Studio (`v2.3` / `CP-3.3`):** 3-tier Subtitle Voiceover (`strict_sync` `0.85x–1.25x`, `-16 LUFS`, Gemini 3.8 TTS), commercial-safe ACE-Step 1.5 (MIT) / Lyria 3.5 BGM, Stable Audio Open 1.0 SFX, and Apple Silicon Thermal & Unified Memory Governor (`GenerativeJobCoordinator`).
+            - **Dual-Mode Google Media Studio (`v2.3` / `CP-3.4`):** Gemini API (`Nano Banana 2.1` + `Omni 1.2 Flash`) with VideoToolbox keyframe extraction & `<8MB` streaming downloads, plus 1-click Google Flow Companion Bridge and 0%-idle-CPU `DispatchSource` Flow Inbox auto-import.
+            - **14 Offline Verification Suites Passing + Sparkle EdDSA Auto-Update Ready:** All 14 offline test suites verified on Apple Silicon before packaging, and EdDSA-signed updates enabled for future in-app upgrades (`v2.3.0+`).
 
             ### First-Launch Gatekeeper Note (Ad-Hoc Signed Beta)
             After dragging `Hybrid Editor.app` to `/Applications`, clear quarantine once in Terminal before opening (or Right-click → Open):

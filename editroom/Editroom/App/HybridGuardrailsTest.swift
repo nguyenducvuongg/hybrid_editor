@@ -514,7 +514,7 @@ enum HybridGuardrailsTest {
 
         // Verify non-loopback Host header is rejected with 403 Forbidden (`P3`).
         let hostCheck = await runProcessAsync("/usr/bin/curl", [
-            "-s", "-i", "--max-time", "5", "-X", "POST",
+            "-s", "-i", "--noproxy", "*", "--max-time", "5", "-X", "POST",
             "-H", "Host: evil.example.com",
             "-H", "Content-Type: application/json",
             "-d", #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,

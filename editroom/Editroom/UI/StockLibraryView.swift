@@ -101,12 +101,13 @@ struct StockLibraryView: View {
                     Text("Connect Free Stock APIs")
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(Theme.text)
-                    Text("Add a Pexels or Pixabay API key in Settings > Integrations to search HD/4K stock footage and import directly into your project.")
+                    Text("Add a Pexels or Pixabay API key in Settings > AI & Connections > Media & Engines to search HD/4K stock footage and import directly into your project.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textDim)
                         .fixedSize(horizontal: false, vertical: true)
-                    PillButton(title: "Open Integrations", prominent: true) {
-                        UserDefaults.standard.set("integrations", forKey: "settingsTab")
+                    PillButton(title: "Open Media Settings", prominent: true) {
+                        UserDefaults.standard.set("magic", forKey: "settingsTab")
+                        UserDefaults.standard.set("media", forKey: "aiConnectionsSubTab")
                         openSettings()
                     }
                 }

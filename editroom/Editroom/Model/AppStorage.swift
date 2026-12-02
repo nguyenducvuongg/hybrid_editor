@@ -1,6 +1,12 @@
 import CryptoKit
 import Foundation
 
+/// Small `@unchecked Sendable` wrapper for read-only CoreFoundation / AVFoundation handles passed across task boundaries.
+struct UnsafeSendable<Value>: @unchecked Sendable {
+    let value: Value
+    init(_ value: Value) { self.value = value }
+}
+
 /// Centralized external data directory (`I5`) and APFS UTF-8 safe derived artifact helpers (`I4`, `P7`).
 enum HybridStorage {
     static let envKey = "HYBRID_EDIT_DATA_DIR"

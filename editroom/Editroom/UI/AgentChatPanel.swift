@@ -79,6 +79,8 @@ struct AgentChatPanel: View {
     @State private var input = ""
     @State private var quickCutInput = ""
     @State private var errorBanner: String?
+    @State private var antigravityDiagnostic: AgentDiagnosticResult?
+    @State private var checkingAntigravity = false
     @FocusState private var composerFocused: Bool
 
     private var projectKey: String { model.leaseProjectKey }
@@ -185,8 +187,9 @@ struct AgentChatPanel: View {
                 }
             }
 
-            IconButton(symbol: "slider.horizontal.3", size: 22, help: "AI & MCP Settings") {
+            IconButton(symbol: "slider.horizontal.3", size: 22, help: "AI & Connections Settings") {
                 UserDefaults.standard.set("magic", forKey: "settingsTab")
+                UserDefaults.standard.set("agents", forKey: "aiConnectionsSubTab")
                 openSettings()
             }
             IconButton(symbol: "xmark", size: 22, help: "Hide Hybrid AI (⌘L)") {
@@ -219,7 +222,8 @@ struct AgentChatPanel: View {
                 }
                 Divider()
                 Button("Configure Keys & Models…") {
-                    UserDefaults.standard.set("integrations", forKey: "settingsTab")
+                    UserDefaults.standard.set("magic", forKey: "settingsTab")
+                    UserDefaults.standard.set("api", forKey: "aiConnectionsSubTab")
                     openSettings()
                 }
             } label: {
@@ -246,15 +250,17 @@ struct AgentChatPanel: View {
             Spacer(minLength: 4)
 
             if mcpLive {
+                let portStr = MCPServer.formatPort(server.listeningPort ?? MCPServer.port)
                 Button {
                     UserDefaults.standard.set("magic", forKey: "settingsTab")
+                    UserDefaults.standard.set("agents", forKey: "aiConnectionsSubTab")
                     openSettings()
                 } label: {
                     HStack(spacing: 5) {
-                        Circle().fill(Color(hex: 0x39B54A)).frame(width: 6, height: 6)
-                        Text("MCP · \(server.listeningPort ?? MCPServer.port)")
+                        Circle().fill(server.isSecondaryInstance ? Color(hex: 0xE5A93B) : Color(hex: 0x39B54A)).frame(width: 6, height: 6)
+                        Text(server.isSecondaryInstance ? "Secondary · \(portStr)" : "MCP · \(portStr)")
                             .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(Theme.textDim)
+                            .foregroundStyle(server.isSecondaryInstance ? Color(hex: 0xE5A93B) : Theme.textDim)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -262,16 +268,20 @@ struct AgentChatPanel: View {
                     .overlay(Capsule().strokeBorder(Theme.stroke))
                 }
                 .buttonStyle(.plain)
-                .help("Local MCP server live at \(server.localEndpoint ?? MCPServer.endpoint)")
+                .help(server.isSecondaryInstance
+                      ? "Secondary Hybrid Editor window using port \(portStr) (another instance holds 47920)"
+                      : "Local MCP server live at \(server.localEndpoint ?? MCPServer.endpoint)")
             } else {
                 Button {
-                    if !server.enabled { server.enabled = true }
-                    server.start()
-                    connections.connect(.antigravity)
+                    checkingAntigravity = true
+                    Task {
+                        antigravityDiagnostic = await AgentDiagnosticsService.connectAndVerifyAntigravity()
+                        checkingAntigravity = false
+                    }
                 } label: {
                     HStack(spacing: 4) {
                         Circle().fill(Color(hex: 0xE5A93B)).frame(width: 6, height: 6)
-                        Text("Connect MCP")
+                        Text(checkingAntigravity ? "Connecting…" : "Connect MCP")
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(Theme.accent)
                     }
@@ -409,19 +419,28 @@ struct AgentChatPanel: View {
     @ViewBuilder
     private var statusHeroCard: some View {
         let p = providerPrefs.selectedProvider
+        let liveAntigravity = server.lastVerifiedHandshake?.clientName.lowercased().contains("antigravity") == true
         VStack(alignment: .leading, spacing: 8) {
             if p == .antigravity {
                 HStack(spacing: 8) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.accent)
-                    Text(mcpLive && connections.antigravityCLI != nil
+                    Text(mcpLive
                          ? "Antigravity 2.0 Ready"
                          : "Antigravity 2.0")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
                     Spacer()
-                    Text(connections.antigravityCLI != nil ? "PRIMARY" : "SETUP")
+                    if liveAntigravity {
+                        Text("LIVE")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Color(hex: 0x39B54A))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color(hex: 0x39B54A).opacity(0.16)))
+                    }
+                    Text(connections.antigravityCLI != nil ? "PRIMARY" : "MCP IDE")
                         .font(.system(size: 9.5, weight: .bold))
                         .kerning(0.6)
                         .foregroundStyle(mcpLive ? Color(hex: 0x39B54A) : Theme.accent)
@@ -433,11 +452,47 @@ struct AgentChatPanel: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.textDim)
                     .fixedSize(horizontal: false, vertical: true)
-                if !connections.antigravityConnected || !server.enabled {
-                    PillButton(title: "Connect Antigravity 2.0", prominent: true) {
-                        if !server.enabled { server.enabled = true }
-                        server.start()
-                        connections.connect(.antigravity)
+
+                if let diag = antigravityDiagnostic {
+                    HStack(spacing: 6) {
+                        Image(systemName: diag.ok ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(diag.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C))
+                        Text(diag.headline)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(diag.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill((diag.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C)).opacity(0.1)))
+                }
+
+                HStack(spacing: 6) {
+                    if checkingAntigravity {
+                        ProgressView().controlSize(.small)
+                    } else if !connections.antigravityConnected || !server.enabled {
+                        PillButton(title: "Kết nối Antigravity 2.0", prominent: true) {
+                            checkingAntigravity = true
+                            Task {
+                                antigravityDiagnostic = await AgentDiagnosticsService.connectAndVerifyAntigravity()
+                                checkingAntigravity = false
+                            }
+                        }
+                    } else {
+                        PillButton(title: "Test kết nối", prominent: false) {
+                            checkingAntigravity = true
+                            Task {
+                                antigravityDiagnostic = await AgentDiagnosticsService.testAgent(.antigravity)
+                                checkingAntigravity = false
+                            }
+                        }
+                    }
+                    PillButton(title: "Hướng dẫn…", prominent: false) {
+                        UserDefaults.standard.set("magic", forKey: "settingsTab")
+                        UserDefaults.standard.set("agents", forKey: "aiConnectionsSubTab")
+                        openSettings()
                     }
                 }
             } else {
@@ -449,8 +504,9 @@ struct AgentChatPanel: View {
                     .foregroundStyle(Theme.textDim)
                     .fixedSize(horizontal: false, vertical: true)
                 if missingCredentialNotice(for: p) != nil {
-                    PillButton(title: "Configure Key in Integrations", prominent: false) {
-                        UserDefaults.standard.set("integrations", forKey: "settingsTab")
+                    PillButton(title: "Configure Key in AI & Connections", prominent: false) {
+                        UserDefaults.standard.set("magic", forKey: "settingsTab")
+                        UserDefaults.standard.set("api", forKey: "aiConnectionsSubTab")
                         openSettings()
                     }
                 }
@@ -606,8 +662,12 @@ struct AgentChatPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button("Settings") {
-                let target = providerPrefs.selectedProvider == .antigravity ? "magic" : "integrations"
-                UserDefaults.standard.set(target, forKey: "settingsTab")
+                UserDefaults.standard.set("magic", forKey: "settingsTab")
+                let sub: String = switch providerPrefs.selectedProvider {
+                case .geminiAPI, .openAICompatible, .ollama: "api"
+                default: "agents"
+                }
+                UserDefaults.standard.set(sub, forKey: "aiConnectionsSubTab")
                 openSettings()
             }
             .controlSize(.mini)

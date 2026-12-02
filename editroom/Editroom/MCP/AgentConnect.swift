@@ -28,7 +28,8 @@ enum AgentApp: String, CaseIterable, Identifiable {
         switch self {
         case .claude: URL(string: "https://claude.ai/download")
         case .chatgpt: URL(string: "https://chatgpt.com/download")
-        case .claudeCode, .antigravity: nil
+        case .claudeCode: URL(string: "https://docs.anthropic.com/en/docs/claude-code")
+        case .antigravity: URL(string: "https://antigravity.google")
         }
     }
 }
@@ -42,6 +43,8 @@ enum AgentApp: String, CaseIterable, Identifiable {
 /// - Claude Code: runs `claude mcp add` for this user.
 ///
 /// Every route starts Editroom's own connection program, `Editroom --mcp` (see MCPBridge).
+@MainActor private var _antigravityEndpointOverride: (homePath: String, endpoint: String)?
+
 @MainActor
 final class AgentConnect: ObservableObject {
     static let shared = AgentConnect()
@@ -69,19 +72,58 @@ final class AgentConnect: ObservableObject {
 
     private var watch: Timer?
 
+    private static let customAntigravityPathKey = "customAntigravityCLIPath"
+
+    var customAntigravityCLIPath: String {
+        get { UserDefaults.standard.string(forKey: Self.customAntigravityPathKey) ?? "" }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                UserDefaults.standard.removeObject(forKey: Self.customAntigravityPathKey)
+            } else {
+                UserDefaults.standard.set(trimmed, forKey: Self.customAntigravityPathKey)
+            }
+            refresh()
+        }
+    }
+
     var antigravityAppURL: URL? {
         Self.antigravityBundleIDs.lazy.compactMap(Self.appURL).first
     }
 
-    /// Resolves the Antigravity 2.0 CLI (`agy`).
+    static func nvmBinDirectories(homePath: String) -> [String] {
+        let versionsRoot = URL(fileURLWithPath: "\(homePath)/.nvm/versions/node", isDirectory: true)
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: versionsRoot.path) else { return [] }
+        return entries
+            .sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+            .map { versionsRoot.appendingPathComponent($0).appendingPathComponent("bin").path }
+    }
+
+    /// Resolves the Antigravity 2.0 CLI (`agy`), independent of Finder's minimal GUI `PATH`.
     var antigravityCLI: URL? {
         let fm = FileManager.default
         let h = home.path
-        var candidates = [
+        var candidates: [String] = []
+        let custom = customAntigravityCLIPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !custom.isEmpty {
+            candidates.append(custom)
+        }
+        candidates += [
+            "\(h)/.gemini/antigravity/bin/agy",
+            "\(h)/.antigravity/antigravity/bin/agy",
+            "\(h)/Library/Application Support/Antigravity/bin/agy",
             "/opt/homebrew/bin/agy",
             "/usr/local/bin/agy",
             "\(h)/.local/bin/agy",
         ]
+        if let app = antigravityAppURL {
+            candidates.append(app.appendingPathComponent("Contents/Resources/app/bin/agy").path)
+            candidates.append(app.appendingPathComponent("Contents/MacOS/agy").path)
+        }
+        candidates.append("/Applications/Antigravity.app/Contents/Resources/app/bin/agy")
+        for nvmBin in Self.nvmBinDirectories(homePath: h) {
+            candidates.append("\(nvmBin)/agy")
+        }
         if let envPath = ProcessInfo.processInfo.environment["PATH"] {
             for dir in envPath.split(separator: ":") {
                 candidates.append("\(dir)/agy")
@@ -262,7 +304,9 @@ final class AgentConnect: ObservableObject {
     /// Editroom moved, or a new copy runs from somewhere else: the launchers the AI apps already have
     /// are pointed at this copy (once a launch), so they don't go on starting an old one.
     private func followMove() {
-        guard !Self.followed, !CommandLine.arguments.contains("--selftest") else { return }
+        let args = CommandLine.arguments
+        let runningTest = args.contains { ($0.hasPrefix("--") && $0.hasSuffix("-test")) || $0 == "--selftest" }
+        guard !Self.followed, !runningTest else { return }
         Self.followed = true
         let fm = FileManager.default
         var launchers = [(supportFolder.appendingPathComponent("editroom-mcp"), "codex")]
@@ -327,18 +371,18 @@ final class AgentConnect: ObservableObject {
         var manifest: [String: Any] = [
             "manifest_version": "0.3",
             "name": "editroom",
-            "display_name": "Editroom",
+            "display_name": "Hybrid Editor",
             "version": Self.semver(version),
-            "description": "Edit your videos in Editroom: cut, trim, arrange, grade, add titles and music.",
-            "long_description": "Lets Claude edit in Editroom, the video editor on your Mac. Claude gets its own cursor in Editroom, so you can watch every edit, and each one can be undone. Editroom opens by itself when Claude needs it.",
-            "author": ["name": "Editroom"],
+            "description": "Edit your videos in Hybrid Editor: cut, trim, arrange, grade, add titles and music.",
+            "long_description": "Lets Claude edit in Hybrid Editor, the native macOS video editor. Claude edits over local MCP in transactional undo steps synced with ⌘Z, and Hybrid Editor opens automatically when Claude needs it.",
+            "author": ["name": "Hybrid Editor"],
             "server": [
                 "type": "binary",
                 "entry_point": "server/editroom-mcp",
                 "mcp_config": ["command": "/bin/sh", "args": ["${__dirname}/server/editroom-mcp"]],
             ],
             "tools": tools,
-            "keywords": ["video", "editing", "editroom"],
+            "keywords": ["video", "editing", "hybrid-editor", "editroom"],
             "compatibility": ["platforms": ["darwin"]],
         ]
         if fm.fileExists(atPath: stage.appendingPathComponent("icon.png").path) { manifest["icon"] = "icon.png" }
@@ -468,18 +512,67 @@ final class AgentConnect: ObservableObject {
         }
     }
 
-    func connectAntigravity() throws {
-        let liveEndpoint = MCPServer.shared.localEndpoint ?? MCPServer.endpoint
+    var claudeLauncherURL: URL? {
+        let fm = FileManager.default
+        let extensions = claudeSupport.appendingPathComponent("Claude Extensions", isDirectory: true)
+        for item in (try? fm.contentsOfDirectory(at: extensions, includingPropertiesForKeys: nil)) ?? [] {
+            let manifest = item.appendingPathComponent("manifest.json")
+            if let data = try? Data(contentsOf: manifest),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               json["name"] as? String == "editroom" {
+                let launcher = item.appendingPathComponent("server/editroom-mcp")
+                if fm.isExecutableFile(atPath: launcher.path) { return launcher }
+            }
+        }
+        return nil
+    }
+
+    var codexLauncherURL: URL {
+        supportFolder.appendingPathComponent("editroom-mcp")
+    }
+
+    func antigravityConfigMatches(endpoint: String) -> Bool {
+        antigravityConfigURLs.allSatisfy { url in
+            guard let data = try? Data(contentsOf: url),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let servers = root["mcpServers"] as? [String: Any],
+                  let entry = servers["editroom"] as? [String: Any] else { return false }
+            return (entry["url"] as? String) == endpoint && (entry["serverUrl"] as? String) == endpoint
+        }
+    }
+
+    func connectAntigravity(endpointOverride: String? = nil) throws {
+        let fm = FileManager.default
+        let targetEndpoint: String
+        if let endpointOverride, !endpointOverride.isEmpty {
+            targetEndpoint = endpointOverride
+        } else if MCPServer.shared.isPrimaryPort {
+            targetEndpoint = MCPServer.shared.localEndpoint ?? MCPServer.endpoint
+        } else {
+            // Never overwrite global Antigravity config with an ephemeral secondary-instance port.
+            targetEndpoint = MCPServer.endpoint
+        }
         let entry: [String: Any] = [
             "type": "http",
-            "url": liveEndpoint,
-            "serverUrl": liveEndpoint,
+            "url": targetEndpoint,
+            "serverUrl": targetEndpoint,
         ]
         for url in antigravityConfigURLs {
             var root: [String: Any] = [:]
-            if let data = try? Data(contentsOf: url),
-               let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                root = parsed
+            if fm.fileExists(atPath: url.path) {
+                let data = try Data(contentsOf: url)
+                if !data.isEmpty {
+                    let backup = url.deletingLastPathComponent().appendingPathComponent("\(url.lastPathComponent).before-editroom")
+                    if !fm.fileExists(atPath: backup.path) {
+                        try? data.write(to: backup, options: .atomic)
+                    }
+                    guard let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                        throw ConnectError(
+                            message: "Existing \(url.lastPathComponent) has invalid JSON. Backup kept at \(backup.lastPathComponent); please fix JSON syntax first."
+                        )
+                    }
+                    root = parsed
+                }
             }
             var servers = (root["mcpServers"] as? [String: Any]) ?? [:]
             servers["editroom"] = entry
@@ -487,9 +580,15 @@ final class AgentConnect: ObservableObject {
             let encoded = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
             try HybridStorage.writeAtomicVerified(encoded, to: url, posixPermissions: 0o600)
         }
+        if let endpointOverride, !endpointOverride.isEmpty {
+            _antigravityEndpointOverride = (home.standardizedFileURL.path, endpointOverride)
+        } else {
+            _antigravityEndpointOverride = nil
+        }
     }
 
     func disconnectAntigravity() throws {
+        _antigravityEndpointOverride = nil
         for url in antigravityConfigURLs {
             guard let data = try? Data(contentsOf: url),
                   var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -502,17 +601,17 @@ final class AgentConnect: ObservableObject {
     }
 
     func syncAntigravityIfConnected() throws {
-        guard antigravityConnected else { return }
-        let liveEndpoint = MCPServer.shared.localEndpoint ?? MCPServer.endpoint
-        let needsUpdate = antigravityConfigURLs.contains { url in
-            guard let data = try? Data(contentsOf: url),
-                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let servers = root["mcpServers"] as? [String: Any],
-                  let entry = servers["editroom"] as? [String: Any] else { return true }
-            return (entry["url"] as? String) != liveEndpoint || (entry["serverUrl"] as? String) != liveEndpoint
+        if let override = _antigravityEndpointOverride,
+           override.homePath == home.standardizedFileURL.path {
+            return
         }
-        if needsUpdate {
-            try connectAntigravity()
+        guard antigravityConnected else { return }
+        guard !MCPServer.shared.running || MCPServer.shared.isPrimaryPort else { return }
+        let targetEndpoint = MCPServer.shared.isPrimaryPort
+            ? (MCPServer.shared.localEndpoint ?? MCPServer.endpoint)
+            : MCPServer.endpoint
+        if !antigravityConfigMatches(endpoint: targetEndpoint) {
+            try connectAntigravity(endpointOverride: nil)
         }
     }
 
@@ -559,7 +658,11 @@ final class AgentConnect: ObservableObject {
             }
         }
         let h = home.path
-        let known = ["\(h)/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex"]
+        var known = ["\(h)/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex"]
+        known += Self.nvmBinDirectories(homePath: h).map { "\($0)/codex" }
+        if let envPath = ProcessInfo.processInfo.environment["PATH"] {
+            for dir in envPath.split(separator: ":") { known.append("\(dir)/codex") }
+        }
         return known.first(where: { fm.isExecutableFile(atPath: $0) }).map { URL(fileURLWithPath: $0) }
     }
 
@@ -567,7 +670,11 @@ final class AgentConnect: ObservableObject {
     var claudeCLI: URL? {
         let fm = FileManager.default
         let h = home.path
-        let known = ["\(h)/.local/bin/claude", "\(h)/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+        var known = ["\(h)/.local/bin/claude", "\(h)/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+        known += Self.nvmBinDirectories(homePath: h).map { "\($0)/claude" }
+        if let envPath = ProcessInfo.processInfo.environment["PATH"] {
+            for dir in envPath.split(separator: ":") { known.append("\(dir)/claude") }
+        }
         if let p = known.first(where: { fm.isExecutableFile(atPath: $0) }) { return URL(fileURLWithPath: p) }
         // The copy the Claude app keeps for its Code tab: newest version first.
         let root = URL(fileURLWithPath: "\(h)/Library/Application Support/Claude/claude-code")

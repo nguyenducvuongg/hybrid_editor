@@ -1,4 +1,17 @@
 import Foundation
+import os
+
+private final class LockedToolEvents: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock<[ChatToolEvent]>(initialState: [])
+
+    func append(_ event: ChatToolEvent) {
+        lock.withLock { $0.append(event) }
+    }
+
+    func snapshot() -> [ChatToolEvent] {
+        lock.withLock { $0 }
+    }
+}
 
 enum ChatSessionError: Error, LocalizedError {
     case threadNotFound(UUID)
@@ -96,6 +109,24 @@ final class ChatSessionStore: ObservableObject {
         threads.first { $0.id == id }
     }
 
+    private func makeStreamHandler(onEvent: ((AgentStreamEvent) -> Void)?) -> @Sendable (AgentStreamEvent) -> Void {
+        let eventBox = UnsafeSendable(onEvent)
+        return { [weak self] ev in
+            let store = self
+            Task { @MainActor in
+                if let store {
+                    switch ev {
+                    case .status(let msg): store.liveStatus = msg
+                    case .toolStarted(let name): store.liveStatus = "Running \(name)…"
+                    case .toolFinished(let name, let ok): store.liveStatus = ok ? "Done \(name)" : "Failed \(name)"
+                    case .textDelta(let delta): store.streamingText += delta
+                    }
+                }
+                eventBox.value?(ev)
+            }
+        }
+    }
+
     @discardableResult
     func send(
         prompt: String,
@@ -146,7 +177,8 @@ final class ChatSessionStore: ObservableObject {
 
         let turnSummary = String(prompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
         let replyText: String
-        var recordedEvents: [ChatToolEvent] = []
+        let eventStore = LockedToolEvents()
+        let streamHandler = makeStreamHandler(onEvent: onEvent)
         var turnLink: ChatTurnLink?
 
         if provider.usesExternalMCP {
@@ -154,7 +186,7 @@ final class ChatSessionStore: ObservableObject {
                 if !MCPServer.shared.enabled { MCPServer.shared.enabled = true }
                 MCPServer.shared.start()
             }
-            if provider.kind == .antigravity {
+            if provider.kind == .antigravity, MCPServer.shared.isPrimaryPort {
                 try? AgentConnect.shared.connectAntigravity()
             }
 
@@ -173,17 +205,7 @@ final class ChatSessionStore: ObservableObject {
                     toolExecutor: { _, _ in
                         throw MCPToolError("External CLI providers call Hybrid Editor MCP tools directly.")
                     },
-                    onEvent: { [weak self] ev in
-                        Task { @MainActor in
-                            switch ev {
-                            case .status(let msg): self?.liveStatus = msg
-                            case .toolStarted(let name): self?.liveStatus = "Running \(name)…"
-                            case .toolFinished(let name, let ok): self?.liveStatus = ok ? "Done \(name)" : "Failed \(name)"
-                            case .textDelta(let delta): self?.streamingText += delta
-                            }
-                            onEvent?(ev)
-                        }
-                    }
+                    onEvent: streamHandler
                 )
             }
             activeTurnTask = turnTask
@@ -198,6 +220,14 @@ final class ChatSessionStore: ObservableObject {
                         summary: turnSummary.isEmpty ? top.summary : turnSummary,
                         revisionAfterCommit: model.revision,
                         affectedClipIds: top.affectedClipIds.isEmpty ? changedIds : top.affectedClipIds,
+                        reverted: false
+                    )
+                } else {
+                    turnLink = ChatTurnLink(
+                        turnId: "external-\(model.revision)",
+                        summary: turnSummary.isEmpty ? "External CLI edit" : turnSummary,
+                        revisionAfterCommit: model.revision,
+                        affectedClipIds: changedIds,
                         reverted: false
                     )
                 }
@@ -239,7 +269,7 @@ final class ChatSessionStore: ObservableObject {
                 modelId: modelId.isEmpty ? currentThread.modelId : modelId
             )
 
-            let turnTask = Task {
+            let turnTask = Task { [weak self, weak model] in
                 try await provider.runTurn(
                     requestSnapshot,
                     toolExecutor: { [weak self, weak model] toolName, args in
@@ -248,7 +278,7 @@ final class ChatSessionStore: ObservableObject {
                         }
                         if toolName.hasPrefix("plugin.") {
                             let res = try await self.pluginHost.callNamespacedTool(toolName, arguments: args)
-                            recordedEvents.append(ChatToolEvent(toolName: toolName, summary: "plugin", succeeded: true))
+                            eventStore.append(ChatToolEvent(toolName: toolName, summary: "plugin", succeeded: true))
                             return res
                         }
                         do {
@@ -261,10 +291,10 @@ final class ChatSessionStore: ObservableObject {
                                 sessionId: sessionId,
                                 isExternal: true
                             )
-                            recordedEvents.append(ChatToolEvent(toolName: toolName, summary: "ok", succeeded: true))
+                            eventStore.append(ChatToolEvent(toolName: toolName, summary: "ok", succeeded: true))
                             return out
                         } catch {
-                            recordedEvents.append(ChatToolEvent(
+                            eventStore.append(ChatToolEvent(
                                 toolName: toolName,
                                 summary: SecretRedactor.redact(error.localizedDescription),
                                 succeeded: false
@@ -272,17 +302,7 @@ final class ChatSessionStore: ObservableObject {
                             throw error
                         }
                     },
-                    onEvent: { [weak self] ev in
-                        Task { @MainActor in
-                            switch ev {
-                            case .status(let msg): self?.liveStatus = msg
-                            case .toolStarted(let name): self?.liveStatus = "Running \(name)…"
-                            case .toolFinished(let name, let ok): self?.liveStatus = ok ? "Done \(name)" : "Failed \(name)"
-                            case .textDelta(let delta): self?.streamingText += delta
-                            }
-                            onEvent?(ev)
-                        }
-                    }
+                    onEvent: streamHandler
                 )
             }
             activeTurnTask = turnTask
@@ -306,7 +326,7 @@ final class ChatSessionStore: ObservableObject {
             role: .assistant,
             text: replyText,
             skillSlugs: allSlugs,
-            toolEvents: recordedEvents,
+            toolEvents: eventStore.snapshot(),
             turnLink: turnLink
         )
         currentThread.providerId = provider.id

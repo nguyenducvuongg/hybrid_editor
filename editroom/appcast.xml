@@ -3,6 +3,20 @@
   <channel>
     <title>Hybrid Editor</title>
     <item>
+      <title>Version 2.3.0</title>
+      <pubDate>Wed, 02 Dec 2026 15:23:32 +0000</pubDate>
+      <sparkle:version>24</sparkle:version>
+      <sparkle:shortVersionString>2.3.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <link>https://github.com/nguyenducvuongg/hybrid_editor/releases/tag/v2.3.0</link>
+      <changes><![CDATA[v2.3.0 Hybrid Editor Release:
+- Stability & Onboarding (v2.2.1 / CP-2.3 & CP-2.4): Fixed Antigravity `agy` CLI `--print=` flags, safe AudioStream timer/device handling, `.before-editroom` MCP backups, consolidated 3-tab AI & Connections settings with live connection tests, and 3-step First-Launch wizard.
+- Script-Driven Precision & Metal FX (CP-3.1 & CP-3.2): TranscriptMap synced A-roll/B-roll ripple-delete with 12ms audio crossfades, AutoPunchIn 1.12x crossfade stitching, Metal compute transitions/filters (Whip Pan, Glitch, Film Grain, Halation) at 4K60, and AutoSFXEngine (<50ms).
+- AI Audio Studio (CP-3.3): 3-tier Subtitle Voiceover (`strict_sync` 0.85x-1.25x, `-16 LUFS`, Gemini 3.8 TTS), commercial-safe ACE-Step 1.5 (MIT) / Lyria 3.5 BGM, Stable Audio Open 1.0 SFX, and Apple Silicon Thermal & Unified Memory Governor.
+- Dual-Mode Google Media Studio (CP-3.4): Gemini API (`Nano Banana 2.1` + `Omni 1.2 Flash`) with VideoToolbox keyframe extraction & `<8MB` streaming downloads, 1-click Google Flow Bridge, 0%-idle-CPU `DispatchSource` Flow Inbox auto-import, and Sparkle EdDSA auto-update support.]]></changes>
+      <enclosure url="https://github.com/nguyenducvuongg/hybrid_editor/releases/download/v2.3.0/Hybrid-Editor-2.3.0.dmg" sparkle:edSignature="wYWVhiyf6ySYtbM4OHNVxdIAO2RYs/2E0QJuWEFfOA4ABjHV4AbaELNYCbY+Jh3oWq5M+rVgL7dljUbY+QDmBQ==" length="14521066" type="application/octet-stream"/>
+    </item>
+    <item>
       <title>Version 2.2.0</title>
       <pubDate>Mon, 30 Nov 2026 15:15:43 +0000</pubDate>
       <sparkle:version>22</sparkle:version>

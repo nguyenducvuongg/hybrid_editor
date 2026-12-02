@@ -140,8 +140,8 @@ final class MagicShow: NSObject {
             performer.done(performer.start)
             return
         }
-        // No timeline on screen to show it on: just make the change.
-        guard let canvas = TimelineCanvas.current, let window = canvas.window, window.isVisible else {
+        // No timeline on screen showing this project: just make the change directly.
+        guard let canvas = TimelineCanvas.current, canvas.displays(model), let window = canvas.window, window.isVisible else {
             model.mutate { p in for e in edits { e.apply(&p, 1) } }
             performer.done(performer.start)
             return

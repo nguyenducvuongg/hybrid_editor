@@ -82,7 +82,7 @@ struct ComfyConnectionPrefs: Codable, Equatable, Sendable {
 struct ChatProviderPrefs: Codable, Equatable, Sendable {
     var selectedProvider: AgentProviderKind = .antigravity
     var antigravityModel: String = ""
-    var geminiModel: String = "gemini-2.5-flash"
+    var geminiModel: String = "gemini-4-hydrogen"
     var openAIModel: String = "gpt-4o"
     var ollamaModel: String = "qwen2.5:14b"
     var openAIBaseURL: String = "https://api.openai.com/v1"
@@ -98,7 +98,7 @@ struct ChatProviderPrefs: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         selectedProvider = try c.decodeIfPresent(AgentProviderKind.self, forKey: .selectedProvider) ?? .antigravity
         antigravityModel = try c.decodeIfPresent(String.self, forKey: .antigravityModel) ?? ""
-        geminiModel = try c.decodeIfPresent(String.self, forKey: .geminiModel) ?? "gemini-2.5-flash"
+        geminiModel = try c.decodeIfPresent(String.self, forKey: .geminiModel) ?? "gemini-4-hydrogen"
         openAIModel = try c.decodeIfPresent(String.self, forKey: .openAIModel) ?? "gpt-4o"
         ollamaModel = try c.decodeIfPresent(String.self, forKey: .ollamaModel) ?? "qwen2.5:14b"
         openAIBaseURL = try c.decodeIfPresent(String.self, forKey: .openAIBaseURL) ?? "https://api.openai.com/v1"

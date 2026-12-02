@@ -6,8 +6,8 @@ struct SettingsView: View {
     @ObservedObject var model: EditorModel
 
     enum Tab: String, CaseIterable, Identifiable {
-        case general = "General", shortcuts = "Shortcuts", magic = "AI & MCP"
-        case skills = "Skills", plugins = "Plugins", explore = "Explore", integrations = "Integrations"
+        case general = "General", shortcuts = "Shortcuts", magic = "AI & Connections"
+        case skills = "Skills", plugins = "Plugins", explore = "Explore"
         case updates = "Updates"
         var id: Self { self }
         var symbol: String {
@@ -18,7 +18,6 @@ struct SettingsView: View {
             case .skills: "book.closed"
             case .plugins: "puzzlepiece.extension"
             case .explore: "safari"
-            case .integrations: "key.horizontal"
             case .updates: "arrow.down.circle"
             }
         }
@@ -39,7 +38,7 @@ struct SettingsView: View {
 
     private static let sidebarGroups: [SidebarGroup] = [
         SidebarGroup(id: "editor", title: "Editor", tabs: [.general, .shortcuts]),
-        SidebarGroup(id: "ai", title: "AI & Ecosystem", tabs: [.magic, .skills, .plugins, .explore, .integrations]),
+        SidebarGroup(id: "ai", title: "AI & Ecosystem", tabs: [.magic, .skills, .plugins, .explore]),
         SidebarGroup(id: "app", title: "Application", tabs: [.updates]),
     ]
 
@@ -47,8 +46,12 @@ struct SettingsView: View {
     @State private var hovered: Tab?
     /// A new theme rebuilds these views, so every colour is read again.
     @ObservedObject private var themes = ThemeStore.shared
-    /// General was called Appearance, and may still be the tab kept from then.
-    private var tab: Tab { tabKey == "appearance" ? .general : Tab.allCases.first { $0.key == tabKey } ?? .shortcuts }
+    /// Legacy keys (`appearance`, `integrations`) map cleanly onto `General` and `AI & Connections`.
+    private var tab: Tab {
+        if tabKey == "appearance" { return .general }
+        if tabKey == "integrations" { return .magic }
+        return Tab.allCases.first { $0.key == tabKey } ?? .shortcuts
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -82,11 +85,10 @@ struct SettingsView: View {
                 switch tab {
                 case .general: GeneralSettings()
                 case .shortcuts: ShortcutSettings()
-                case .magic: MagicSettings(model: model)
+                case .magic: AIConnectionsSettingsView()
                 case .skills: SkillsSettingsView()
                 case .plugins: PluginsSettingsView()
                 case .explore: ExploreCatalogView()
-                case .integrations: IntegrationsSettingsView()
                 case .updates: UpdateSettings()
                 }
             }
@@ -453,17 +455,18 @@ private final class ShortcutRecorder: ObservableObject {
         stop()
         ShortcutStore.shared.recording = action
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            MainActor.assumeIsolated {
-                guard let self, let action = ShortcutStore.shared.recording else { return e }
+            let eventBox = UnsafeSendable<NSEvent?>(e)
+            return MainActor.assumeIsolated {
+                guard let self, let action = ShortcutStore.shared.recording, let ev = eventBox.value else { return eventBox }
                 // Escape cancels.
-                if let combo = KeyCombo(event: e) {
+                if let combo = KeyCombo(event: ev) {
                     if let taken = ShortcutStore.shared.set(action, to: combo) {
                         self.show("\(combo.display) was \(taken.title)'s shortcut, so \(taken.title) no longer has it.")
                     }
                 }
                 self.stop()
-                return nil
-            }
+                return UnsafeSendable<NSEvent?>(nil)
+            }.value
         }
     }
 
@@ -639,136 +642,666 @@ private struct KeyCap: View {
     }
 }
 
-// MARK: Magic
+// MARK: AI & Connections (Option C: Unified 3 Sub-Tabs)
 
-/// AI & MCP connections, Antigravity 2.0 primary agent, and Quick Cut settings.
-private struct MagicSettings: View {
-    @ObservedObject var model: EditorModel
-    @ObservedObject var server = MCPServer.shared
-    @ObservedObject var connect = AgentConnect.shared
-    @AppStorage("magicEnabled") private var magicEnabled = true
-    @AppStorage("magicShowWork") private var showWork = true
-    @State private var mcpTestResult: (ok: Bool, text: String)?
-    @State private var testingMCP = false
+enum AIConnectionsSubTab: String, CaseIterable, Identifiable {
+    case agents
+    case api
+    case media
 
-    /// Primary editing agents, with Antigravity 2.0 always featured first.
-    private var apps: [AgentApp] {
-        [.antigravity, .claude, .chatgpt, .claudeCode].filter { $0 != .claudeCode || connect.states[$0] != .missing }
-    }
+    var id: String { rawValue }
 
-    var body: some View {
-        ScrollView {
-          VStack(alignment: .leading, spacing: 0) {
-            PageTitle("AI & MCP")
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionLabel(text: "AI Assistants & Agents")
-                    VStack(spacing: 0) {
-                        ForEach(Array(apps.enumerated()), id: \.element) { i, app in
-                            if i > 0 { Divider().overlay(Theme.stroke).padding(.leading, 58) }
-                            AppRow(app: app, state: connect.states[app] ?? .ready, connect: connect)
-                        }
-                    }
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.field))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.stroke))
-                    Text("Antigravity 2.0 (`agy`) is Hybrid Editor's primary editing agent via local MCP. Disconnecting stops Hybrid Editor from answering that client.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.textFaint)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionLabel(text: "Local MCP Server (127.0.0.1)")
-                    VStack(spacing: 0) {
-                        ToggleRow(title: "Let AI apps edit in Hybrid Editor",
-                                  note: server.enabled
-                                    ? "On: connected agents live-attach on \(MCPServer.shared.localEndpoint ?? MCPServer.endpoint) and every turn maps to Undo (⌘Z)."
-                                    : "Off: external agents cannot connect; only local Quick Cuts on this Mac can run.",
-                                  isOn: $server.enabled, boxed: false)
-                        Divider().overlay(Theme.stroke)
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Endpoint Diagnostics").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text)
-                                Text(mcpTestResult?.text ?? (server.running ? "Listening at \(server.localEndpoint ?? MCPServer.endpoint)" : "MCP server stopped"))
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(
-                                        mcpTestResult.map { $0.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C) }
-                                            ?? (server.running ? Theme.textDim : Color(hex: 0xE5A93B))
-                                    )
-                            }
-                            Spacer()
-                            if testingMCP {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                PillButton(title: "Test MCP", prominent: false) {
-                                    testingMCP = true
-                                    Task {
-                                        let res = await AgentConnect.testMCPEndpoint()
-                                        mcpTestResult = (res.ok, res.message)
-                                        testingMCP = false
-                                    }
-                                }
-                                .disabled(!server.enabled)
-                            }
-                        }
-                        .padding(14)
-                    }
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.field))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.stroke))
-
-                    OwnAgentRow(enabled: server.enabled)
-                    if let problem = server.problem, server.enabled {
-                        Text(problem).font(.system(size: 11.5)).foregroundStyle(Color(hex: 0xE5735C))
-                    }
-                    // Only agents that have done something in the last minute.
-                    TimelineView(.periodic(from: .now, by: 5)) { context in
-                        let active = server.clients.values.filter { context.date.timeIntervalSince($0.lastSeen) < 60 }
-                        if !active.isEmpty {
-                            HStack(spacing: 10) {
-                                Text("Working now:").font(.system(size: 11.5)).foregroundStyle(Theme.textDim)
-                                ForEach(active.sorted { $0.lastSeen > $1.lastSeen }) { c in
-                                    HStack(spacing: 5) {
-                                        Circle().fill(Color(nsColor: MCPTools.color(for: c.name))).frame(width: 7, height: 7)
-                                        Text(c.name).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Theme.text)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionLabel(text: "Hybrid AI & Quick Cut")
-                    VStack(spacing: 0) {
-                        ToggleRow(title: "Enable Quick Cut (On-Device)",
-                                  note: "Quick Cut runs fast rule-based and Apple Intelligence edits directly on this Mac without an API key.",
-                                  isOn: $magicEnabled, boxed: false)
-                        Divider().overlay(Theme.stroke)
-                        ToggleRow(title: "Show AI cursor & live preview",
-                                  note: "Watch live edits animate onto the timeline. Off applies each turn cleanly in one step.",
-                                  isOn: $showWork, boxed: false)
-                            .disabled(!magicEnabled)
-                            .opacity(magicEnabled ? 1 : 0.4)
-                    }
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.field))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.stroke))
-                }
-            }
-          }
-          .padding(.horizontal, 24)
-          .padding(.vertical, 16)
-        }
-        .onAppear { connect.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            connect.refresh()
+    var title: String {
+        switch self {
+        case .agents: "Agents & MCP"
+        case .api: "API & Local Models"
+        case .media: "Media & Engines"
         }
     }
 }
 
-/// For AI apps without a Connect button: one prompt to paste into them, which they follow to connect and start.
+struct AIConnectionsSettingsView: View {
+    var forcedSubTab: AIConnectionsSubTab? = nil
+
+    @ObservedObject private var server = MCPServer.shared
+    @ObservedObject private var connect = AgentConnect.shared
+    @AppStorage("settingsTab") private var tabKey = "shortcuts"
+    @AppStorage("aiConnectionsSubTab") private var subTabRaw = AIConnectionsSubTab.agents.rawValue
+    @AppStorage("magicEnabled") private var magicEnabled = true
+    @AppStorage("magicShowWork") private var showWork = true
+
+    @State private var chatPrefs = ChatProviderPrefs.load()
+    @State private var mcpTestResult: AgentDiagnosticResult?
+    @State private var testingMCP = false
+
+    @State private var antigravityResult: AgentDiagnosticResult?
+    @State private var busyAntigravity = false
+    @State private var showAntigravityGuide = false
+    @State private var copiedAntigravityJSON = false
+    @State private var copiedAntigravityCLI = false
+
+    @State private var agentResults: [AgentApp: AgentDiagnosticResult] = [:]
+    @State private var testingAgent: AgentApp?
+
+    private var activeSubTab: AIConnectionsSubTab {
+        if let forcedSubTab { return forcedSubTab }
+        return AIConnectionsSubTab(rawValue: subTabRaw) ?? .agents
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                PageTitle("AI & Connections")
+
+                // Option C horizontal sub-tab switcher
+                HStack(spacing: 4) {
+                    ForEach(AIConnectionsSubTab.allCases) { item in
+                        let selected = activeSubTab == item
+                        Button {
+                            if tabKey == "integrations" { tabKey = "magic" }
+                            subTabRaw = item.rawValue
+                        } label: {
+                            Text(item.title)
+                                .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? Theme.text : Theme.textDim)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 28)
+                                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(selected ? Theme.raised : .clear))
+                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(selected ? Theme.stroke : .clear))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(3)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.bg))
+                .padding(.bottom, 18)
+
+                switch activeSubTab {
+                case .agents:
+                    agentsSubTabContent
+                case .api:
+                    APIModelsSettingsContent()
+                case .media:
+                    MediaEnginesSettingsContent()
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+        }
+        .onAppear {
+            connect.refresh()
+            if forcedSubTab == nil, tabKey == "integrations" {
+                subTabRaw = AIConnectionsSubTab.media.rawValue
+            }
+        }
+        .onChange(of: tabKey) { _, newVal in
+            if newVal == "integrations" {
+                subTabRaw = AIConnectionsSubTab.media.rawValue
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            connect.refresh()
+        }
+    }
+
+    // MARK: Sub-tab 1 — Agents & MCP
+
+    private var agentsSubTabContent: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if let res = antigravityResult, res.ok {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color(hex: 0x39B54A))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(res.headline)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Color(hex: 0x39B54A))
+                        Text(res.detail)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.textDim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Button { antigravityResult = nil } label: {
+                        Image(systemName: "xmark").font(.system(size: 10)).foregroundStyle(Theme.textFaint)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(hex: 0x39B54A).opacity(0.11)))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(hex: 0x39B54A).opacity(0.45)))
+            }
+
+            antigravityCard
+
+            VStack(alignment: .leading, spacing: 8) {
+                SectionLabel(text: "Các Agent MCP Khác")
+                VStack(spacing: 10) {
+                    ForEach([AgentApp.claude, .claudeCode, .chatgpt]) { app in
+                        AgentConnectionCard(
+                            app: app,
+                            state: connect.states[app] ?? .ready,
+                            connect: connect,
+                            testing: testingAgent == app,
+                            diagnostic: agentResults[app],
+                            onTest: { runAgentTest(app) }
+                        )
+                    }
+                }
+                OwnAgentRow(enabled: server.enabled)
+            }
+
+            localMCPSection
+            quickCutAndOnboardingSection
+        }
+    }
+
+    private var antigravityCard: some View {
+        let state = connect.states[.antigravity] ?? .ready
+        let isLiveHandshake = server.lastVerifiedHandshake?.clientName.lowercased().contains("antigravity") == true
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "Antigravity 2.0 (Trợ lý AI chính)")
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    AppBadgeIcon(app: .antigravity, nativeIcon: connect.antigravityAppURL.map { NSWorkspace.shared.icon(forFile: $0.path) })
+                        .frame(width: 34, height: 34)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text("Antigravity 2.0")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                            badgePill("PRIMARY", tint: Theme.accent)
+                            if isLiveHandshake {
+                                badgePill("LIVE", tint: Color(hex: 0x39B54A))
+                            }
+                        }
+                        HStack(spacing: 10) {
+                            miniLight("MCP \(MCPServer.formatPort(server.listeningPort ?? MCPServer.port))", ok: server.running)
+                            miniLight("Config JSON", ok: connect.antigravityConnected)
+                            miniLight("agy CLI", ok: connect.antigravityCLI != nil)
+                        }
+                    }
+                    Spacer()
+
+                    if busyAntigravity || state == .working {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        HStack(spacing: 6) {
+                            PillButton(title: "Test kết nối", prominent: false) {
+                                testAntigravityOnly()
+                            }
+                            if connect.antigravityConnected {
+                                PillButton(title: "Disconnect", prominent: false) {
+                                    antigravityResult = nil
+                                    connect.disconnect(.antigravity)
+                                }
+                            } else {
+                                PillButton(title: "Kết nối Antigravity", prominent: true) {
+                                    connectAndVerifyAntigravity()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Divider().overlay(Theme.stroke)
+
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Model `agy` CLI")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Theme.text)
+                        Text("Để trống để dùng model mặc định của tài khoản Antigravity.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.textDim)
+                    }
+                    Spacer()
+                    TextField("Auto (default)", text: $chatPrefs.antigravityModel)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 210)
+                        .onChange(of: chatPrefs.antigravityModel) { _, _ in chatPrefs.save() }
+                }
+
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Đường dẫn `agy` CLI")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Theme.textDim)
+                        Text(connect.antigravityCLI?.path ?? "Chưa phát hiện — vẫn dùng được qua Antigravity IDE MCP hoặc chọn thủ công.")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(connect.antigravityCLI != nil ? Theme.textFaint : Color(hex: 0xE5A93B))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer()
+                    PillButton(title: "Chọn `agy`…", prominent: false) { pickAntigravityBinary() }
+                    if !connect.customAntigravityCLIPath.isEmpty {
+                        Button("Reset") { connect.customAntigravityCLIPath = "" }
+                            .buttonStyle(.borderless)
+                            .font(.system(size: 11))
+                    }
+                    if connect.antigravityCLI == nil && connect.antigravityAppURL == nil,
+                       let dl = AgentApp.antigravity.download {
+                        PillButton(title: "Tải Antigravity", prominent: false) { NSWorkspace.shared.open(dl) }
+                    }
+                }
+
+                if let res = antigravityResult, !res.ok {
+                    DiagnosticResultBox(result: res)
+                } else if let res = antigravityResult, !res.checks.isEmpty {
+                    DiagnosticResultBox(result: res)
+                }
+
+                DisclosureGroup("Hướng dẫn kết nối Antigravity (3 bước cho người dùng mới)", isExpanded: $showAntigravityGuide) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("1. Cài đặt Antigravity IDE / CLI (nếu chưa có) và đăng nhập tài khoản.")
+                        Text("2. Bấm \"Kết nối Antigravity\" ở trên — Hybrid Editor tự động sao lưu và ghi cấu hình chuẩn vào `~/.gemini/config/mcp_config.json` & `~/.gemini/antigravity/mcp_config.json`.")
+                        Text("3. Bấm \"Test kết nối\". Khi thấy thông báo xanh \"Đã kết nối Antigravity thành công\", bạn có thể gõ lệnh ngay trong thanh Hybrid AI (⌘L) hoặc tải lại danh sách MCP trong Antigravity IDE.")
+                        HStack(spacing: 8) {
+                            PillButton(title: copiedAntigravityJSON ? "Đã copy JSON" : "Copy JSON MCP", prominent: false) {
+                                copyAntigravityJSON()
+                            }
+                            PillButton(title: copiedAntigravityCLI ? "Đã copy lệnh" : "Copy `agy mcp add`", prominent: false) {
+                                let cmd = "agy mcp add --type http editroom \(MCPServer.endpoint) && agy mcp enable editroom"
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(cmd, forType: .string)
+                                copiedAntigravityCLI = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedAntigravityCLI = false }
+                            }
+                            PillButton(title: "Mở thư mục cấu hình", prominent: false) {
+                                let dir = connect.antigravityConfigURL.deletingLastPathComponent()
+                                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                                NSWorkspace.shared.activateFileViewerSelecting([dir])
+                            }
+                        }
+                        .padding(.top, 4)
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textDim)
+                    .padding(.top, 6)
+                }
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Theme.text)
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.field))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.stroke))
+        }
+    }
+
+    private var localMCPSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(text: "Local MCP Server (127.0.0.1)")
+            VStack(spacing: 0) {
+                ToggleRow(
+                    title: "Let AI apps edit in Hybrid Editor",
+                    note: server.enabled
+                        ? "On: connected agents live-attach on \(MCPServer.shared.localEndpoint ?? MCPServer.endpoint) and every turn maps to Undo (⌘Z)."
+                        : "Off: external agents cannot connect; only local Quick Cuts on this Mac can run.",
+                    isOn: $server.enabled,
+                    boxed: false
+                )
+                Divider().overlay(Theme.stroke)
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("Endpoint Diagnostics").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text)
+                            if server.isSecondaryInstance, let port = server.listeningPort {
+                                badgePill("Secondary · \(MCPServer.formatPort(port))", tint: Color(hex: 0xE5A93B))
+                            }
+                        }
+                        Text(mcpTestResult?.headline ?? (server.running ? "Listening at \(server.localEndpoint ?? MCPServer.endpoint)" : "MCP server stopped"))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(
+                                mcpTestResult.map { $0.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C) }
+                                    ?? (server.running ? Theme.textDim : Color(hex: 0xE5A93B))
+                            )
+                    }
+                    Spacer()
+                    if testingMCP {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        PillButton(title: "Test MCP Server", prominent: false) {
+                            testingMCP = true
+                            Task {
+                                mcpTestResult = await AgentDiagnosticsService.testLocalMCP()
+                                testingMCP = false
+                            }
+                        }
+                        .disabled(!server.enabled)
+                    }
+                }
+                .padding(14)
+            }
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.field))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.stroke))
+
+            if let problem = server.problem, server.enabled {
+                Text(problem).font(.system(size: 11.5)).foregroundStyle(Color(hex: 0xE5A93B))
+            }
+            if let last = server.lastVerifiedHandshake {
+                HStack(spacing: 6) {
+                    Circle().fill(Color(hex: 0x39B54A)).frame(width: 7, height: 7)
+                    Text("Live handshake verified: \(last.clientName) (\(last.at.formatted(date: .omitted, time: .standard)))")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color(hex: 0x39B54A))
+                }
+            }
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                let active = server.clients.values.filter { context.date.timeIntervalSince($0.lastSeen) < 60 }
+                if !active.isEmpty {
+                    HStack(spacing: 10) {
+                        Text("Working now:").font(.system(size: 11.5)).foregroundStyle(Theme.textDim)
+                        ForEach(active.sorted { $0.lastSeen > $1.lastSeen }) { c in
+                            HStack(spacing: 5) {
+                                Circle().fill(Color(nsColor: MCPTools.color(for: c.name))).frame(width: 7, height: 7)
+                                Text(c.name).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Theme.text)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var quickCutAndOnboardingSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(text: "Quick Cut & Hướng dẫn")
+            VStack(spacing: 0) {
+                ToggleRow(
+                    title: "Enable Quick Cut (On-Device)",
+                    note: "Quick Cut runs fast rule-based and Apple Intelligence edits directly on this Mac without an API key.",
+                    isOn: $magicEnabled,
+                    boxed: false
+                )
+                Divider().overlay(Theme.stroke)
+                ToggleRow(
+                    title: "Show AI cursor & live preview",
+                    note: "Watch live edits animate onto the timeline. Off applies each turn cleanly in one step.",
+                    isOn: $showWork,
+                    boxed: false
+                )
+                .disabled(!magicEnabled)
+                .opacity(magicEnabled ? 1 : 0.4)
+                Divider().overlay(Theme.stroke)
+                SettingsRow("Hướng dẫn thiết lập cho người dùng mới", detail: "Mở lại trình hướng dẫn 3 bước kết nối AI & bắt đầu dựng video.") {
+                    PillButton(title: "Mở Hướng dẫn…", prominent: false) {
+                        NotificationCenter.default.post(name: .hybridShowOnboarding, object: nil)
+                    }
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.field))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.stroke))
+        }
+    }
+
+    // MARK: Actions
+
+    private func connectAndVerifyAntigravity() {
+        busyAntigravity = true
+        antigravityResult = nil
+        chatPrefs.save()
+        Task {
+            let res = await AgentDiagnosticsService.connectAndVerifyAntigravity(connect: connect, server: server)
+            antigravityResult = res
+            busyAntigravity = false
+        }
+    }
+
+    private func testAntigravityOnly() {
+        busyAntigravity = true
+        Task {
+            let res = await AgentDiagnosticsService.testAgent(.antigravity, connect: connect, server: server)
+            antigravityResult = res
+            busyAntigravity = false
+        }
+    }
+
+    private func runAgentTest(_ app: AgentApp) {
+        testingAgent = app
+        Task {
+            let res = await AgentDiagnosticsService.testAgent(app, connect: connect, server: server)
+            agentResults[app] = res
+            testingAgent = nil
+        }
+    }
+
+    private func pickAntigravityBinary() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.showsHiddenFiles = true
+        panel.message = "Chọn tệp thực thi `agy` (ví dụ ~/.gemini/antigravity/bin/agy)"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        connect.customAntigravityCLIPath = url.path
+    }
+
+    private func copyAntigravityJSON() {
+        let endpoint = server.isPrimaryPort ? (server.localEndpoint ?? MCPServer.endpoint) : MCPServer.endpoint
+        let snippet = """
+        {
+          "mcpServers": {
+            "editroom": {
+              "type": "http",
+              "url": "\(endpoint)",
+              "serverUrl": "\(endpoint)"
+            }
+          }
+        }
+        """
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(snippet, forType: .string)
+        copiedAntigravityJSON = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedAntigravityJSON = false }
+    }
+
+    private func badgePill(_ text: String, tint: Color) -> some View {
+        Text(text)
+            .font(.system(size: 9.5, weight: .bold))
+            .kerning(0.5)
+            .foregroundStyle(tint)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(tint.opacity(0.15)))
+    }
+
+    private func miniLight(_ label: String, ok: Bool) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5A93B)).frame(width: 6, height: 6)
+            Text(label).font(.system(size: 10.5)).foregroundStyle(Theme.textDim)
+        }
+    }
+}
+
+private struct DiagnosticResultBox: View {
+    let result: AgentDiagnosticResult
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(result.headline)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(result.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C))
+            ForEach(result.checks) { check in
+                HStack(spacing: 6) {
+                    Image(systemName: check.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(check.passed ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C))
+                    Text("\(check.title): \(check.detail)")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.textDim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if !result.ok, let remediation = result.remediation, !remediation.isEmpty {
+                Text("Gợi ý: \(remediation)")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.textFaint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill((result.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C)).opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder((result.ok ? Color(hex: 0x39B54A) : Color(hex: 0xE5735C)).opacity(0.35)))
+    }
+}
+
+/// Reusable per-agent card with guided steps and end-to-end connection testing (`Claude`, `Claude Code`, `ChatGPT`).
+private struct AgentConnectionCard: View {
+    let app: AgentApp
+    let state: AgentConnect.State
+    @ObservedObject var connect: AgentConnect
+    let testing: Bool
+    let diagnostic: AgentDiagnosticResult?
+    let onTest: () -> Void
+
+    @State private var expandedGuide = false
+    @State private var copiedCmd = false
+
+    private var icon: NSImage? {
+        switch app {
+        case .claude, .claudeCode:
+            guard let url = AgentConnect.appURL(AgentConnect.claudeBundleID) else { return nil }
+            return NSWorkspace.shared.icon(forFile: url.path)
+        case .chatgpt:
+            guard let url = AgentConnect.chatgptBundleIDs.lazy.compactMap(AgentConnect.appURL).first else { return nil }
+            return NSWorkspace.shared.icon(forFile: url.path)
+        case .antigravity:
+            return nil
+        }
+    }
+
+    private var note: String {
+        switch (app, state) {
+        case (_, .missing): "Chưa phát hiện trên máy (bấm Hướng dẫn để cài đặt hoặc kết nối thủ công)."
+        case (_, .working): "Đang thiết lập…"
+        case (_, .failed(let message)): message
+        case (.claude, .ready):
+            connect.claudeAppOff && connect.claudeExtensionInstalled
+                ? "Đang tạm ngắt kết nối với Claude Desktop."
+                : "Thêm tiện ích Hybrid Editor (.mcpb) vào ứng dụng Claude Desktop."
+        case (.claude, .waiting): "Hãy nhấn Install trên hộp thoại của ứng dụng Claude."
+        case (.claude, .connected): "Đã kết nối. Claude Desktop có thể chỉnh sửa trực tiếp qua MCP."
+        case (.chatgpt, .ready): "Thêm cấu hình `[mcp_servers.editroom]` vào ChatGPT Codex (~/.codex/config.toml)."
+        case (.chatgpt, .connected): "Đã kết nối. ChatGPT Codex có thể chỉnh sửa trực tiếp qua MCP."
+        case (.claudeCode, .ready): "Đăng ký Hybrid Editor MCP vào Claude Code (`claude mcp add`)."
+        case (.claudeCode, .connected): "Đã kết nối. Phiên Claude Code mới có thể gọi tool Hybrid Editor."
+        default: ""
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                AppBadgeIcon(app: app, nativeIcon: icon)
+                    .frame(width: 30, height: 30)
+                    .opacity(state == .missing ? 0.6 : 1)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(app.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+                    Text(note)
+                        .font(.system(size: 11))
+                        .foregroundStyle(isFailed ? Color(hex: 0xE5735C) : Theme.textDim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    if testing {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        PillButton(title: "Test kết nối", prominent: false) { onTest() }
+                    }
+                    actionButton
+                }
+            }
+
+            if let diagnostic {
+                DiagnosticResultBox(result: diagnostic)
+            }
+
+            DisclosureGroup("Hướng dẫn kết nối \(app.title)", isExpanded: $expandedGuide) {
+                guideContent
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textDim)
+                    .padding(.top, 4)
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.textDim)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.field))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.stroke))
+    }
+
+    private var isFailed: Bool { if case .failed = state { true } else { false } }
+
+    @ViewBuilder
+    private var guideContent: some View {
+        switch app {
+        case .claude:
+            VStack(alignment: .leading, spacing: 4) {
+                Text("1. Cài ứng dụng Claude Desktop trên macOS.")
+                Text("2. Bấm Connect -> bấm Install khi hộp thoại Claude Extension hiện ra.")
+                Text("3. Mở cuộc trò chuyện mới trong Claude và bấm 'Test kết nối' ở trên để kiểm tra.")
+            }
+        case .claudeCode:
+            VStack(alignment: .leading, spacing: 5) {
+                Text("1. Cài Claude Code CLI (`npm install -g @anthropic-ai/claude-code`).")
+                Text("2. Bấm Connect hoặc chạy trực tiếp lệnh sau trong Terminal:")
+                PillButton(title: copiedCmd ? "Đã copy lệnh" : "Copy `claude mcp add`", prominent: false) {
+                    let cmd = "claude mcp add --scope user --transport http editroom \(MCPServer.endpoint)"
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(cmd, forType: .string)
+                    copiedCmd = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedCmd = false }
+                }
+            }
+        case .chatgpt:
+            VStack(alignment: .leading, spacing: 4) {
+                Text("1. Bấm Connect để ghi `[mcp_servers.editroom]` vào `~/.codex/config.toml` (có sao lưu tự động).")
+                Text("2. Khởi động lại phiên Codex / ChatGPT rồi bấm 'Test kết nối' để xác nhận stdio MCP.")
+            }
+        case .antigravity:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var actionButton: some View {
+        switch state {
+        case .missing:
+            if let url = app.download {
+                PillButton(title: app == .claudeCode ? "Hướng dẫn cài" : "Tải \(app.title)", prominent: false) { NSWorkspace.shared.open(url) }
+            }
+        case .working:
+            ProgressView().controlSize(.small).frame(width: 52)
+        case .waiting:
+            HStack(spacing: 6) {
+                PillButton(title: "Cancel", prominent: false) { connect.cancelWaiting() }
+                PillButton(title: "Open Again", prominent: false) { connect.reopenClaude() }
+            }
+        case .connected:
+            PillButton(title: "Disconnect", prominent: false) { connect.disconnect(app) }
+        case .ready:
+            PillButton(title: "Connect", prominent: true) {
+                if !MCPServer.shared.enabled { MCPServer.shared.enabled = true }
+                connect.connect(app)
+            }
+        case .failed:
+            PillButton(title: "Try Again", prominent: true) { connect.connect(app) }
+        }
+    }
+}
+
+/// For AI apps without a Connect button: copyable prompt and raw HTTP JSON config.
 private struct OwnAgentRow: View {
     let enabled: Bool
-    @State private var copied = false
+    @State private var copiedPrompt = false
+    @State private var copiedJSON = false
 
     private var prompt: String {
         let launcher = Bundle.main.executablePath ?? "/Applications/Hybrid Editor.app/Contents/MacOS/Hybrid Editor"
@@ -776,36 +1309,50 @@ private struct OwnAgentRow: View {
         Connect to Hybrid Editor, the video editor on my Mac, and edit only through its MCP tools (never screenshots or clicks). \
         Its MCP server runs as the command "\(launcher)" with the argument --mcp (stdio; it opens Hybrid Editor when needed), \
         or at \(MCPServer.endpoint) (Streamable HTTP) while Hybrid Editor is open. Add it to your MCP settings as "editroom" \
-        (or use the entry if it's already there). Until its tools appear in a new session, call the address directly. \
-        Then call get_project and list_media, and follow the instructions Hybrid Editor sends when you connect.
+        (or use the entry if it's already there). Then call get_project and list_media, wrap multi-step edits with begin_agent_turn/commit_agent_turn, and follow Hybrid Editor instructions.
+        """
+    }
+
+    private var jsonConfig: String {
+        """
+        {
+          "mcpServers": {
+            "editroom": {
+              "type": "http",
+              "url": "\(MCPServer.endpoint)"
+            }
+          }
+        }
         """
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Connect another AI app").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
-                Text("Using a different AI app? Copy this prompt and paste it in, and it connects itself and can start editing.")
+                Text("Ứng dụng AI / MCP khác (Cursor, Windsurf, Zed…)").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+                Text("Copy prompt tự nối hoặc dán cấu hình HTTP MCP vào trình chỉnh sửa AI bất kỳ.")
                     .font(.system(size: 11.5)).foregroundStyle(Theme.textDim)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 12)
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(prompt, forType: .string)
-                copied = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
-            } label: {
-                // Always as wide as "Copy Prompt", so the note beside it doesn't rewrap when it says "Copied".
-                ZStack {
-                    Text("Copy Prompt").hidden()
-                    Text(copied ? "Copied" : "Copy Prompt")
+            Spacer(minLength: 10)
+            HStack(spacing: 6) {
+                PillButton(title: copiedJSON ? "Copied JSON" : "Copy JSON", prominent: false) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(jsonConfig, forType: .string)
+                    copiedJSON = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedJSON = false }
+                }
+                PillButton(title: copiedPrompt ? "Copied Prompt" : "Copy Prompt", prominent: false) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(prompt, forType: .string)
+                    copiedPrompt = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedPrompt = false }
                 }
             }
-            .controlSize(.small)
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.field))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.stroke))
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
     }
@@ -837,111 +1384,6 @@ private struct ToggleRow: View {
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(boxed ? Theme.field : .clear))
-    }
-}
-
-private struct AppRow: View {
-    let app: AgentApp
-    let state: AgentConnect.State
-    let connect: AgentConnect
-
-    private var icon: NSImage? {
-        switch app {
-        case .claude, .claudeCode:
-            guard let url = AgentConnect.appURL(AgentConnect.claudeBundleID) else { return nil }
-            return NSWorkspace.shared.icon(forFile: url.path)
-        case .chatgpt:
-            guard let url = AgentConnect.chatgptBundleIDs.lazy.compactMap(AgentConnect.appURL).first else { return nil }
-            return NSWorkspace.shared.icon(forFile: url.path)
-        case .antigravity:
-            guard let url = connect.antigravityAppURL else { return nil }
-            return NSWorkspace.shared.icon(forFile: url.path)
-        }
-    }
-
-    private var note: String {
-        switch (app, state) {
-        case (_, .missing): "Not installed on this Mac."
-        case (_, .working): "One moment…"
-        case (_, .failed(let message)): message
-        case (.claude, .ready):
-            connect.claudeAppOff && connect.claudeExtensionInstalled
-                ? "Disconnected. To remove Hybrid Editor from Claude too, use Claude's Settings > Extensions."
-                : "Adds Hybrid Editor to the Claude app as an extension."
-        case (.claude, .waiting): "Click Install in the Claude app to finish."
-        case (.claude, .connected): "Connected. Claude can live-edit via MCP."
-        case (.chatgpt, .ready): "Adds Hybrid Editor to Codex in the ChatGPT app."
-        case (.chatgpt, .connected): "Connected. ChatGPT Codex can live-edit via MCP."
-        case (.claudeCode, .ready): "Adds Hybrid Editor MCP to Claude Code."
-        case (.claudeCode, .connected): "Connected. New Claude Code sessions can edit here."
-        case (.antigravity, .ready):
-            connect.antigravityCLI != nil
-                ? "Primary agent (`agy` CLI found). Connect to register HTTP MCP in ~/.gemini/config & ~/.gemini/antigravity."
-                : "Adds Hybrid Editor HTTP MCP endpoint to Antigravity configs."
-        case (.antigravity, .connected):
-            connect.antigravityCLI != nil
-                ? "Connected · Primary agent (`agy` CLI ready). Live-attaches via local MCP."
-                : "Connected. Antigravity agents can live-attach and edit here."
-        default: ""
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            AppBadgeIcon(app: app, nativeIcon: icon)
-                .frame(width: 32, height: 32)
-                .opacity(state == .missing ? 0.55 : 1)
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(app.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
-                    if app == .antigravity {
-                        Text("PRIMARY")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .kerning(0.6)
-                            .foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Theme.accent.opacity(0.15)))
-                    }
-                }
-                Text(note)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(isFailed ? Color(hex: 0xE5735C) : Theme.textDim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 12)
-            button
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-    }
-
-    private var isFailed: Bool { if case .failed = state { true } else { false } }
-
-    @ViewBuilder private var button: some View {
-        switch state {
-        case .missing:
-            if let url = app.download {
-                PillButton(title: "Get \(app.title)", prominent: false) { NSWorkspace.shared.open(url) }
-            }
-        case .working:
-            ProgressView().controlSize(.small).frame(width: 60)
-        case .waiting:
-            HStack(spacing: 6) {
-                PillButton(title: "Cancel", prominent: false) { connect.cancelWaiting() }
-                PillButton(title: "Open Claude Again", prominent: false) { connect.reopenClaude() }
-            }
-        case .connected:
-            PillButton(title: "Disconnect", prominent: false) { connect.disconnect(app) }
-        case .ready:
-            PillButton(title: "Connect", prominent: true) {
-                if !MCPServer.shared.enabled { MCPServer.shared.enabled = true }
-                connect.connect(app)
-            }
-        case .failed:
-            PillButton(title: "Try Again", prominent: true) { connect.connect(app) }
-        }
     }
 }
 

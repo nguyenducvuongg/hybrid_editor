@@ -16,6 +16,9 @@ final class AudioStream: @unchecked Sendable {
     let synchronizer = AVSampleBufferRenderSynchronizer()
     private let queue = DispatchQueue(label: "editroom.audio-stream", qos: .userInteractive)
     private var timer: DispatchSourceTimer?
+    private var timerRunning = false
+    private var flushObserver: NSObjectProtocol?
+    private var deviceListenerBlock: AudioObjectPropertyListenerBlock?
 
     /// How far ahead of what's heard the sound is queued: enough to ride out a busy moment, little
     /// enough that a change is heard soon after it's made. On top of the output's own delay (`latency`).
@@ -40,6 +43,11 @@ final class AudioStream: @unchecked Sendable {
         /// Read but not yet queued: sound further ahead than `ahead` (after a silence), held back so an
         /// edit made meanwhile still reaches it.
         var held: (buffer: CMSampleBuffer, render: CMTime, media: CMTime, length: CMTime)?
+        /// Whether this lane's renderer is currently registered on `synchronizer`.
+        var attached = false
+        /// Backoff counters preventing 10ms infinite renderer recreation loops when audio output fails.
+        var failedAttempts = 0
+        var lastRetryAt = Date.distantPast
 
         init(track: CMPersistentTrackID, rate: Double) {
             self.track = track
@@ -61,7 +69,10 @@ final class AudioStream: @unchecked Sendable {
             var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
             var value = fallback
             var size = UInt32(MemoryLayout<T>.size)
-            return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr ? value : fallback
+            let status = withUnsafeMutablePointer(to: &value) {
+                AudioObjectGetPropertyData(object, &address, 0, nil, &size, $0)
+            }
+            return status == noErr ? value : fallback
         }
         let device: AudioObjectID = get(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice,
                                         kAudioObjectPropertyScopeGlobal, AudioObjectID(0))
@@ -76,11 +87,73 @@ final class AudioStream: @unchecked Sendable {
         return min(1, Double(frames + streamFrames) / rate)
     }
 
-    /// Reads the output's delay again (on `queue`).
+    /// Verifies that CoreAudio currently exposes a usable default output device with output streams.
+    static func hasValidOutputDevice() -> Bool {
+        var devAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var device = AudioObjectID(0)
+        var devSize = UInt32(MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &devAddr, 0, nil, &devSize, &device) == noErr,
+              device != 0 else { return false }
+
+        var rateAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyNominalSampleRate,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var rate: Float64 = 0
+        var rateSize = UInt32(MemoryLayout<Float64>.size)
+        guard AudioObjectGetPropertyData(device, &rateAddr, 0, nil, &rateSize, &rate) == noErr,
+              rate > 0 else { return false }
+
+        var streamAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreams,
+            mScope: kAudioObjectPropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var streamBytes: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(device, &streamAddr, 0, nil, &streamBytes) == noErr else { return false }
+        return streamBytes > 0
+    }
+
+    /// Reads the output's delay again (on `queue`) and attaches any deferred lanes if audio output returned.
     private func updateLatency() {
         let seconds = Self.measureLatency()
         latency = CMTime(seconds: seconds, preferredTimescale: 48000)
         latencyLock.withLock { $0 = seconds }
+        reattachWantedLanesIfNeeded()
+    }
+
+    private func attachRendererIfSafe(_ lane: Lane) -> Bool {
+        guard !lane.attached else { return true }
+        guard Self.hasValidOutputDevice(), lane.renderer.status != .failed else { return false }
+        synchronizer.addRenderer(lane.renderer)
+        lane.attached = true
+        return true
+    }
+
+    private func detachRendererIfAttached(_ lane: Lane) {
+        guard lane.attached else { return }
+        synchronizer.removeRenderer(lane.renderer, at: .invalid)
+        lane.attached = false
+    }
+
+    private func reattachWantedLanesIfNeeded() {
+        guard Self.hasValidOutputDevice() else { return }
+        for (id, lane) in lanes where wanted.contains(id) && !lane.attached {
+            if lane.renderer.status == .failed {
+                let vol = lane.renderer.volume
+                lane.renderer = AVSampleBufferAudioRenderer()
+                lane.renderer.volume = vol
+            }
+            lane.failedAttempts = 0
+            if attachRendererIfSafe(lane), playing {
+                join(lane)
+            }
+        }
     }
 
     private struct Feed {
@@ -129,12 +202,14 @@ final class AudioStream: @unchecked Sendable {
         // Another output picked (headphones on, off): its delay is read again.
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
                                                  mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue) { [weak self] _, _ in
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
             self?.updateLatency()
         }
+        deviceListenerBlock = listener
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener)
         // The output changed under a renderer (another device, or the same one set up again): it throws away what
         // it had queued. Its sound is queued again from just ahead of what's heard, rather than left silent.
-        NotificationCenter.default.addObserver(forName: .AVSampleBufferAudioRendererWasFlushedAutomatically, object: nil, queue: nil) { [weak self] note in
+        flushObserver = NotificationCenter.default.addObserver(forName: .AVSampleBufferAudioRendererWasFlushedAutomatically, object: nil, queue: nil) { [weak self] note in
             guard let renderer = note.object as? AVSampleBufferAudioRenderer else { return }
             self?.queue.async {
                 guard let self, self.playing, let lane = self.lanes.values.first(where: { $0.renderer === renderer }) else { return }
@@ -145,8 +220,27 @@ final class AudioStream: @unchecked Sendable {
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now(), repeating: .milliseconds(10), leeway: .milliseconds(2))
         t.setEventHandler { [weak self] in self?.pump() }
-        t.resume()
         timer = t
+    }
+
+    deinit {
+        if let obs = flushObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        if let block = deviceListenerBlock {
+            var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                                     mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, block)
+        }
+        if let t = timer {
+            t.setEventHandler {}
+            // DispatchSourceTimer must not be cancelled while suspended.
+            if !timerRunning {
+                t.resume()
+                timerRunning = true
+            }
+            t.cancel()
+        }
     }
 
     /// The clock the sound plays to; the video players follow it too, so picture and sound never drift.
@@ -170,22 +264,23 @@ final class AudioStream: @unchecked Sendable {
             for (id, lane) in self.lanes where tracks[id] == nil {
                 self.silence(lane)
                 guard !self.playing else { continue }
-                self.synchronizer.removeRenderer(lane.renderer, at: .invalid)
+                self.detachRendererIfAttached(lane)
                 self.lanes[id] = nil
             }
             for (id, t) in tracks {
                 if let lane = self.lanes[id] {
                     lane.track = t.track
                     lane.rate = t.rate
+                    if !lane.attached { _ = self.attachRendererIfSafe(lane) }
                     // A track with no sound now (its clips moved to another): nothing queued, nothing read.
                     if t.track == kCMPersistentTrackID_Invalid { self.silence(lane); continue }
-                    if self.playing { self.continueWithNewSound(lane) }
+                    if self.playing, lane.attached { self.continueWithNewSound(lane) }
                 } else {
                     let lane = Lane(track: t.track, rate: t.rate)
                     lane.renderer.volume = self.audible[id] == false ? 0 : 1
-                    self.synchronizer.addRenderer(lane.renderer)
+                    _ = self.attachRendererIfSafe(lane)
                     self.lanes[id] = lane
-                    if self.playing { self.join(lane) }
+                    if self.playing, lane.attached { self.join(lane) }
                 }
             }
         }
@@ -236,8 +331,15 @@ final class AudioStream: @unchecked Sendable {
             self.stretches = [(start, .zero)]
             for lane in self.lanes.values {
                 lane.held = nil
+                lane.failedAttempts = 0
+                if !lane.attached { _ = self.attachRendererIfSafe(lane) }
+                guard lane.attached else { continue }
                 lane.queuedEnd = (start, start)
                 lane.feed = self.makeFeed(lane, from: start, offset: .zero)
+            }
+            if let timer = self.timer, !self.timerRunning {
+                timer.resume()
+                self.timerRunning = true
             }
             self.pump()
         }
@@ -247,9 +349,13 @@ final class AudioStream: @unchecked Sendable {
         queue.async {
             self.playing = false
             self.synchronizer.rate = 0
+            if let timer = self.timer, self.timerRunning {
+                timer.suspend()
+                self.timerRunning = false
+            }
             // Renderers of tracks that went while playing go now.
             for (id, lane) in self.lanes where !self.wanted.contains(id) {
-                self.synchronizer.removeRenderer(lane.renderer, at: .invalid)
+                self.detachRendererIfAttached(lane)
                 self.lanes[id] = nil
             }
             for lane in self.lanes.values {
@@ -345,17 +451,27 @@ final class AudioStream: @unchecked Sendable {
         guard playing else { return }
         let limit = synchronizer.currentTime() + latency + Self.ahead
         for lane in lanes.values {
-            // A renderer that has failed (the output turned it down): a fresh one in its place, picking up just
-            // ahead of what's heard, rather than silence until Editroom is opened again.
+            // A renderer that has failed (the output turned it down): replace cautiously with backoff.
             if lane.renderer.status == .failed {
                 let volume = lane.renderer.volume
-                synchronizer.removeRenderer(lane.renderer, at: .invalid)
+                silence(lane)
+                detachRendererIfAttached(lane)
+                let now = Date()
+                guard Self.hasValidOutputDevice(),
+                      lane.failedAttempts < 3,
+                      now.timeIntervalSince(lane.lastRetryAt) >= 0.25 else {
+                    continue
+                }
+                lane.failedAttempts += 1
+                lane.lastRetryAt = now
                 lane.renderer = AVSampleBufferAudioRenderer()
                 lane.renderer.volume = volume
-                synchronizer.addRenderer(lane.renderer)
-                join(lane)
+                if attachRendererIfSafe(lane) {
+                    join(lane)
+                }
                 continue
             }
+            guard lane.attached else { continue }
             while lane.renderer.isReadyForMoreMediaData {
                 if let h = lane.held {
                     guard h.render < limit else { break }

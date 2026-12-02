@@ -76,6 +76,12 @@ final class AudioScrubber: @unchecked Sendable {
         engine.pause()
     }
 
+    private func replaceSamples(_ rendered: [Int16]) {
+        os_unfair_lock_lock(&lock)
+        samples = rendered
+        os_unfair_lock_unlock(&lock)
+    }
+
     /// Renders the mix into memory when the edit's audio has changed since last time.
     @MainActor
     func prepare(project: Project, media: MediaStore) {
@@ -94,16 +100,15 @@ final class AudioScrubber: @unchecked Sendable {
             return
         }
         renderTask?.cancel()
-        let comp = built.composition, mix = built.audioMix
-        renderTask = Task.detached(priority: .utility) { [weak self] in
-            guard let rendered = Self.renderAll(comp, mix: mix), !Task.isCancelled else { return }
-            await MainActor.run {
-                guard let self else { return }
-                os_unfair_lock_lock(&self.lock)
-                self.samples = rendered
-                os_unfair_lock_unlock(&self.lock)
-                self.ready = true
-            }
+        let compBox = UnsafeSendable(built.composition)
+        let mixBox = UnsafeSendable(built.audioMix)
+        renderTask = Task { @MainActor [weak self] in
+            let rendered = await Task.detached(priority: .utility) {
+                Self.renderAll(compBox.value, mix: mixBox.value)
+            }.value
+            guard let rendered, !Task.isCancelled, let self else { return }
+            self.replaceSamples(rendered)
+            self.ready = true
         }
     }
 

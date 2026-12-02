@@ -159,4 +159,61 @@ enum LoudnessMeter {
         let integrated = lufs(gated.reduce(0, +) / Double(gated.count))
         return Result(lufs: integrated, peakDB: peak > 0 ? 20 * log10(Double(peak)) : -120)
     }
+
+    /// Measures integrated loudness (ITU-R BS.1770) & true sample peak directly from interleaved Float PCM.
+    static func measureInterleavedFloat(_ samples: [Float], channels: Int, sampleRate: Int = 48_000) -> Result? {
+        guard channels >= 1, samples.count >= channels, sampleRate > 0 else { return nil }
+        func filters() -> [Biquad] {
+            [Biquad(b0: 1.53512485958697, b1: -2.69169618940638, b2: 1.19839281085285, a1: -1.69065929318241, a2: 0.73248077421585),
+             Biquad(b0: 1, b1: -2, b2: 1, a1: -1.99004745483398, a2: 0.99007225036621)]
+        }
+        var left = filters()
+        var right = filters()
+        let step = max(1, sampleRate / 10)
+        var steps: [Double] = []
+        var acc = 0.0
+        var count = 0
+        var totalAcc = 0.0
+        var totalFrames = 0
+        var peak: Float = 0
+
+        var idx = 0
+        while idx + channels - 1 < samples.count {
+            let l = samples[idx]
+            let r = channels >= 2 ? samples[idx + 1] : l
+            peak = max(peak, abs(l), abs(r))
+            let x = left[1].run(left[0].run(Double(l)))
+            let y = right[1].run(right[0].run(Double(r)))
+            let frameEnergy = x * x + y * y
+            acc += frameEnergy
+            totalAcc += frameEnergy
+            count += 1
+            totalFrames += 1
+            if count == step {
+                steps.append(acc / Double(step))
+                acc = 0
+                count = 0
+            }
+            idx += channels
+        }
+
+        func lufs(_ power: Double) -> Double { -0.691 + 10 * log10(max(power, 1e-12)) }
+        let peakDB = peak > 0 ? 20 * log10(Double(peak)) : -120
+        guard steps.count >= 4 else {
+            guard totalFrames > 0 else { return nil }
+            return Result(lufs: lufs(totalAcc / Double(totalFrames)), peakDB: peakDB)
+        }
+        var blocks: [Double] = []
+        for k in 0...(steps.count - 4) {
+            blocks.append((steps[k] + steps[k + 1] + steps[k + 2] + steps[k + 3]) / 4)
+        }
+        let absolute = blocks.filter { lufs($0) > -70 }
+        guard !absolute.isEmpty else {
+            return Result(lufs: lufs(totalAcc / Double(max(1, totalFrames))), peakDB: peakDB)
+        }
+        let relativeGate = lufs(absolute.reduce(0, +) / Double(absolute.count)) - 10
+        let gated = absolute.filter { lufs($0) > relativeGate }
+        let chosen = gated.isEmpty ? absolute : gated
+        return Result(lufs: lufs(chosen.reduce(0, +) / Double(chosen.count)), peakDB: peakDB)
+    }
 }

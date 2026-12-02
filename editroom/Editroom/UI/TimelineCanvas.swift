@@ -42,6 +42,7 @@ final class PlayheadView: NSView {
 
 final class TimelineCanvas: NSView {
     private let model: EditorModel
+    func displays(_ other: EditorModel) -> Bool { model === other }
     private var view: TimelineViewState { model.view }
     private var bag = Set<AnyCancellable>()
     private let diffOverlayView = StyleDiffOverlayView()
@@ -1298,17 +1299,38 @@ final class TimelineCanvas: NSView {
                         }
                     }
                 case .transition:
-                    let kind: TransitionKind = entry.id.contains("dip") ? .dipToBlack : (entry.id.contains("wipe") ? .wipe : .dissolve)
+                    let kind = TransitionKind.fromAssetID(entry.id)
                     let dur = entry.metadata.durationSec ?? 0.5
                     if let target = model.project.clips.first(where: { $0.trackID == info.video && $0.kind != .audio && abs($0.start - info.start) <= 1.0 && model.project.previous(touching: $0) != nil }) {
                         model.setTransition(into: target.id, Transition(kind: kind, duration: dur))
                     }
+                case .filter:
+                    let fnName = entry.metadata.metalFunctionName ?? "filter_cinematic_glow"
+                    let intensity = entry.metadata.defaultParameters?["intensity"] ?? 0.65
+                    model.mutate { p in
+                        if let i = p.clips.firstIndex(where: { $0.trackID == info.video && $0.kind != .audio && info.start >= $0.start && info.start <= $0.end && !p.isClipLocked($0) }) {
+                            p.clips[i].filter = ClipFilter(id: entry.id, metalFunctionName: fnName, intensity: intensity)
+                        }
+                    }
                 case .element:
-                    let clips = model.makeClips(.text, at: info.start, videoTrack: info.video, audioTrack: info.audio)
-                    model.insert(clips)
+                    if entry.id.contains("callout") {
+                        let dur = entry.metadata.durationSec ?? 2.0
+                        let clip = KeywordCalloutBuilder.makeClip(assetId: entry.id, trackID: info.video, start: info.start, duration: dur)
+                        model.insert([clip])
+                    } else {
+                        let clips = model.makeClips(.text, at: info.start, videoTrack: info.video, audioTrack: info.audio)
+                        model.insert(clips)
+                    }
                 case .sfx, .bgm, .overlay, .mediaVideo, .mediaAudio, .mediaImage:
-                    guard let path = detail.resolvedFilePath else { return }
-                    let url = URL(fileURLWithPath: path)
+                    let resolvedURL: URL?
+                    if let path = detail.resolvedFilePath {
+                        resolvedURL = URL(fileURLWithPath: path)
+                    } else if entry.kind == .sfx, detail.record.packRootPath == "builtin" {
+                        resolvedURL = try? ProceduralSFXSynthesizer.ensureFile(for: entry.id)
+                    } else {
+                        resolvedURL = nil
+                    }
+                    guard let url = resolvedURL else { return }
                     model.importFiles([url], offerMatch: false) { assets in
                         guard let a = assets.first else { return }
                         let clips = model.makeClips(.asset(a.id), at: info.start, videoTrack: info.video, audioTrack: info.audio)

@@ -11,6 +11,12 @@ struct ContentView: View {
     @Environment(\.openSettings) private var openSettings
     /// A new theme rebuilds the editor's views, so every colour is read again.
     @ObservedObject private var themes = ThemeStore.shared
+    @ObservedObject private var server = MCPServer.shared
+    @AppStorage("completedFirstLaunchOnboardingV221") private var completedOnboarding = false
+    @State private var showOnboarding = false
+    @State private var connectionToast: (headline: String, detail: String)?
+    @State private var shownHandshakeAt: Date?
+    @ObservedObject private var genQueue = GenerativeQueueStore.shared
 
     var body: some View {
         GeometryReader { geo in
@@ -108,10 +114,86 @@ struct ContentView: View {
             guard show else { return }
             // (`--settings-tab shortcuts|magic|updates`, testing: that tab instead.)
             let args = CommandLine.arguments
-            let tab = args.firstIndex(of: "--settings-tab").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? "magic"
+            let requested = args.firstIndex(of: "--settings-tab").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? "magic"
+            let tab = requested == "agents" ? "magic" : requested
             UserDefaults.standard.set(tab, forKey: "settingsTab")
+            if requested == "agents" {
+                UserDefaults.standard.set("agents", forKey: "aiConnectionsSubTab")
+            }
             openSettings()
             model.showAgents = false
+        }
+        .sheet(isPresented: $showOnboarding) {
+            FirstLaunchOnboardingView(model: model)
+        }
+        .overlay(alignment: .topTrailing) {
+            VStack(alignment: .trailing, spacing: 8) {
+                if let toast = connectionToast {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Color(hex: 0x39B54A))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(toast.headline)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                            Text(toast.detail)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.textDim)
+                                .lineLimit(2)
+                        }
+                        Button { connectionToast = nil } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Theme.textFaint)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: 340, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Theme.panel))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color(hex: 0x39B54A).opacity(0.6)))
+                    .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
+                if let arrival = genQueue.activeToast {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Theme.accent)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(arrival.headline)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                            Text(arrival.detail)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.textDim)
+                                .lineLimit(2)
+                            if model.project.asset(arrival.assetID) != nil {
+                                PillButton(title: "Chèn tại Playhead", prominent: true) {
+                                    model.addAtPlayhead(.asset(arrival.assetID))
+                                    genQueue.dismissToast()
+                                }
+                            }
+                        }
+                        Button { genQueue.dismissToast() } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Theme.textFaint)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: 340, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Theme.panel))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.accent.opacity(0.55)))
+                    .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .padding(.top, 14)
+            .padding(.trailing, 16)
         }
         .alert("Import", isPresented: Binding(get: { model.importError != nil }, set: { if !$0 { model.importError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -121,6 +203,41 @@ struct ContentView: View {
         .onAppear {
             KeyCommands.install()
             AppDelegate.shared?.model = model
+            let runningCLI = CommandLine.arguments.dropFirst().contains { $0.hasPrefix("--") }
+            if !runningCLI && !completedOnboarding {
+                showOnboarding = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .hybridShowOnboarding)) { _ in
+            showOnboarding = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .hybridAgentConnectedSuccess)) { note in
+            let headline = (note.userInfo?["headline"] as? String) ?? "Đã kết nối Antigravity thành công!"
+            let detail = (note.userInfo?["detail"] as? String) ?? "Local MCP đã sẵn sàng."
+            presentConnectionToast(headline: headline, detail: detail)
+        }
+        .onChange(of: server.lastVerifiedHandshake?.at) { _, at in
+            guard let at, shownHandshakeAt != at,
+                  let last = server.lastVerifiedHandshake,
+                  last.clientName.lowercased().contains("antigravity") else { return }
+            shownHandshakeAt = at
+            presentConnectionToast(
+                headline: "Đã kết nối \(last.clientName) thành công!",
+                detail: "Ứng dụng \(last.clientName) đã bắt tay live qua Local MCP."
+            )
+        }
+    }
+
+    private func presentConnectionToast(headline: String, detail: String) {
+        withAnimation(.easeOut(duration: 0.2)) {
+            connectionToast = (headline, detail)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) {
+            withAnimation(.easeOut(duration: 0.2)) {
+                if connectionToast?.headline == headline {
+                    connectionToast = nil
+                }
+            }
         }
     }
 }
@@ -130,6 +247,12 @@ struct ContentView: View {
 struct WindowRoot: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject private var themes = ThemeStore.shared
+    @ObservedObject private var server = MCPServer.shared
+    @AppStorage("completedFirstLaunchOnboardingV221") private var completedOnboarding = false
+    @State private var showOnboarding = false
+    @State private var connectionToast: (headline: String, detail: String)?
+    @State private var shownHandshakeAt: Date?
+    @ObservedObject private var genQueue = GenerativeQueueStore.shared
     @ObservedObject private var layout = PanelLayout.shared
     @State private var width: CGFloat = 1480
 
@@ -147,6 +270,7 @@ struct WindowRoot: View {
                     HStack(spacing: 0) {
                         TabStrip(workspace: workspace)
                             .padding(.trailing, 10)
+                        GenerationQueuePill(model: model)
                         ExportProgressPill(queue: model.exports)
                         HStack(spacing: 2) {
                             IconButton(symbol: "sidebar.left", active: layout.showLibrary, size: 26, help: "Toggle Library (⌘1)") {
@@ -289,7 +413,11 @@ enum KeyCommands {
             ThemeStore.shared.apply()
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { handle(event, Workspace.shared.active) ? nil : event }
+            let eventBox = UnsafeSendable<NSEvent?>(event)
+            return MainActor.assumeIsolated {
+                guard let ev = eventBox.value else { return eventBox }
+                return handle(ev, Workspace.shared.active) ? UnsafeSendable<NSEvent?>(nil) : eventBox
+            }.value
         }
     }
 

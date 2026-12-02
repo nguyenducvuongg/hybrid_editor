@@ -3,7 +3,7 @@ import CoreGraphics
 
 // MARK: - Value types
 
-struct RGBA: Codable, Hashable {
+struct RGBA: Codable, Hashable, Sendable {
     var r: Double, g: Double, b: Double, a: Double
     static let white = RGBA(r: 1, g: 1, b: 1, a: 1)
     static let black = RGBA(r: 0, g: 0, b: 0, a: 1)
@@ -61,9 +61,29 @@ struct TextStyle: Codable, Hashable {
     var outline: TextOutline?
     /// A soft shadow under the letters; nil until one is set.
     var shadow: TextShadow?
+    /// Rounded pill/badge background behind Keyword Callout titles (`CP-3.2`).
+    var background: TextBackground?
 
     var showsOutline: Bool { outline?.on == true && (outline?.width ?? 0) > 0 }
     var showsShadow: Bool { shadow?.on == true }
+    var showsBackground: Bool { background?.on == true }
+}
+
+/// Rounded pill/badge background drawn behind keyword callouts in both preview & export (`CP-3.2`).
+struct TextBackground: Codable, Hashable, Sendable {
+    var on = true
+    var color = RGBA(r: 0.99, g: 0.82, b: 0.14, a: 0.96)
+    var cornerRadius: Double = 22
+    var paddingX: Double = 36
+    var paddingY: Double = 18
+    var badgeStyle: String? = nil
+}
+
+/// GPU compute filter attached to a visual clip (`Filters.metal`, `CP-3.2`).
+struct ClipFilter: Codable, Hashable, Sendable {
+    var id: String
+    var metalFunctionName: String
+    var intensity: Double = 0.65
 }
 
 /// A title's outline. `width` is in points of a 1080-pixel-tall frame, like the text's size.
@@ -143,6 +163,8 @@ struct Clip: Identifiable, Codable, Hashable {
     var captioned: Bool?
     /// When true, this clip cannot be moved, trimmed, split, re-graded, or deleted (`CP-2.1`, backward-compatible).
     var isLocked: Bool?
+    /// Optional GPU compute filter attached to this clip (`Filters.metal`, `CP-3.2`).
+    var filter: ClipFilter?
 
     var clipLocked: Bool { isLocked == true }
     var isFreeze: Bool { freeze == true }
@@ -194,15 +216,54 @@ extension Comparable {
     func clamped(to r: ClosedRange<Self>) -> Self { min(max(self, r.lowerBound), r.upperBound) }
 }
 
-enum TransitionKind: String, Codable, CaseIterable {
-    case dissolve, dipToBlack, wipe
+enum TransitionKind: String, Codable, CaseIterable, Sendable {
+    case dissolve, dipToBlack, wipe, exposureFlash, whipPan, zoomBlur, slidePush
 
     var label: String {
         switch self {
         case .dissolve: return "Dissolve"
         case .dipToBlack: return "Dip to Black"
         case .wipe: return "Wipe"
+        case .exposureFlash: return "Exposure Flash"
+        case .whipPan: return "Whip Pan"
+        case .zoomBlur: return "Zoom Blur"
+        case .slidePush: return "Slide Push"
         }
+    }
+
+    /// True when composited via `Transitions.metal` compute shaders (`CP-3.2`).
+    var usesMetalKernel: Bool {
+        switch self {
+        case .dissolve, .exposureFlash, .whipPan, .zoomBlur, .slidePush: return true
+        case .dipToBlack, .wipe: return false
+        }
+    }
+
+    static func from(_ raw: String) -> TransitionKind? {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let exact = TransitionKind(rawValue: cleaned) { return exact }
+        let key = cleaned.replacingOccurrences(of: "-", with: "_").lowercased()
+        switch key {
+        case "dissolve", "cross_dissolve", "crossdissolve": return .dissolve
+        case "diptoblack", "dip_to_black": return .dipToBlack
+        case "wipe": return .wipe
+        case "exposureflash", "exposure_flash": return .exposureFlash
+        case "whippan", "whip_pan": return .whipPan
+        case "zoomblur", "zoom_blur": return .zoomBlur
+        case "slidepush", "slide_push": return .slidePush
+        default: return nil
+        }
+    }
+
+    static func fromAssetID(_ assetId: String) -> TransitionKind {
+        let key = assetId.lowercased()
+        if key.contains("exposure") || key.contains("flash") { return .exposureFlash }
+        if key.contains("whip") || key.contains("pan") { return .whipPan }
+        if key.contains("zoom") { return .zoomBlur }
+        if key.contains("slide") || key.contains("push") { return .slidePush }
+        if key.contains("dip") || key.contains("black") { return .dipToBlack }
+        if key.contains("wipe") { return .wipe }
+        return .dissolve
     }
 }
 
@@ -217,6 +278,7 @@ struct TransitionEdge: Hashable {
     var start: Double
     var end: Double
     var kind: TransitionKind
+    var splitHalf: Bool = false
 
     func progress(_ t: Double) -> Double { ((t - start) / max(1e-6, end - start)).clamped(to: 0...1) }
 }
@@ -821,38 +883,51 @@ extension Project {
     /// Where the transition into `b` from `a` sits. A dissolve or wipe needs both pictures at once, so
     /// it ends at the cut using media from before `b`'s in point, or failing that starts at the cut
     /// using media after `a`'s out point. A dip to black needs neither and sits across the cut.
-    func transitionSpan(from a: Clip, into b: Clip) -> (start: Double, end: Double, fromHead: Bool)? {
+    private func transitionDetail(from a: Clip, into b: Clip) -> (start: Double, end: Double, fromHead: Bool, splitHalf: Bool)? {
         guard let t = b.transitionIn, b.kind != .audio, a.kind != .audio else { return nil }
         let cut = b.start
         let frame = 1 / fps
         if t.kind == .dipToBlack {
             let d = min(t.duration, 2 * a.duration, 2 * b.duration)
-            return d >= frame ? (cut - d / 2, cut + d / 2, false) : nil
+            return d >= frame ? (cut - d / 2, cut + d / 2, false, false) : nil
         }
         let want = min(t.duration, a.duration, b.duration)
         let head = headRoom(b), tail = tailRoom(a)
-        if head >= want { return (cut - want, cut, true) }
-        if tail >= want { return (cut, cut + want, false) }
+        if head >= want { return (cut - want, cut, true, false) }
+        if tail >= want { return (cut, cut + want, false, false) }
         let d = max(head, tail)
-        guard d >= frame else { return nil }
-        return head >= tail ? (cut - d, cut, true) : (cut, cut + d, false)
+        if d >= frame {
+            return head >= tail ? (cut - d, cut, true, false) : (cut, cut + d, false, false)
+        }
+        guard t.kind != .dissolve, t.kind != .wipe else { return nil }
+        let splitD = min(t.duration, 2 * a.duration, 2 * b.duration)
+        return splitD >= frame ? (cut - splitD / 2, cut + splitD / 2, false, true) : nil
+    }
+
+    func transitionSpan(from a: Clip, into b: Clip) -> (start: Double, end: Double, fromHead: Bool)? {
+        guard let detail = transitionDetail(from: a, into: b) else { return nil }
+        return (detail.start, detail.end, detail.fromHead)
     }
 
     /// How transitions on either side of a clip change the way it's drawn.
     func transitionPlan(_ c: Clip) -> TransitionPlan {
         var plan = TransitionPlan()
         guard c.kind != .audio else { return plan }
-        if let a = previous(touching: c), let span = transitionSpan(from: a, into: c), let kind = c.transitionIn?.kind {
+        if let a = previous(touching: c), let span = transitionDetail(from: a, into: c), let kind = c.transitionIn?.kind {
             if kind == .dipToBlack {
                 plan.reveal = TransitionEdge(start: c.start, end: span.end, kind: kind)
+            } else if span.splitHalf {
+                plan.reveal = TransitionEdge(start: c.start, end: span.end, kind: kind, splitHalf: true)
             } else {
                 plan.reveal = TransitionEdge(start: span.start, end: span.end, kind: kind)
                 if span.fromHead { plan.leadIn = c.start - span.start }
             }
         }
-        if let b = next(touching: c), let span = transitionSpan(from: c, into: b), let kind = b.transitionIn?.kind {
+        if let b = next(touching: c), let span = transitionDetail(from: c, into: b), let kind = b.transitionIn?.kind {
             if kind == .dipToBlack {
                 plan.conceal = TransitionEdge(start: span.start, end: c.end, kind: kind)
+            } else if span.splitHalf {
+                plan.conceal = TransitionEdge(start: span.start, end: c.end, kind: kind, splitHalf: true)
             } else if !span.fromHead {
                 plan.tailOut = span.end - c.end
             }

@@ -59,16 +59,16 @@ final class ScrubCache {
         guard working == nil, !queue.isEmpty else { return }
         let (id, url, duration) = queue.removeFirst()
         working = id
-        Task.detached(priority: .utility) { [weak self] in
-            let made = await Self.build(url, duration: duration)
-            await MainActor.run {
-                guard let self else { return }
-                self.working = nil
-                if self.stale.remove(id) != nil {
-                    if let (url, d) = self.again.removeValue(forKey: id) { self.queue.append((id, url, d)) }
-                } else if let made { self.frames[id] = made }
-                self.next()
-            }
+        Task { @MainActor [weak self] in
+            let made = await Task.detached(priority: .utility) {
+                await Self.build(url, duration: duration)
+            }.value
+            guard let self else { return }
+            self.working = nil
+            if self.stale.remove(id) != nil {
+                if let (url, d) = self.again.removeValue(forKey: id) { self.queue.append((id, url, d)) }
+            } else if let made { self.frames[id] = made }
+            self.next()
         }
     }
 

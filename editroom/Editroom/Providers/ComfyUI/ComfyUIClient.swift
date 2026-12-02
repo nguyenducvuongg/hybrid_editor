@@ -121,6 +121,9 @@ struct ComfyGenerationRequest: @unchecked Sendable {
     var seed: Int
     var referenceImagePNG: Data?
     var referenceFilename: String?
+    var seconds: Double?
+    var bpm: Double?
+    var lyrics: String?
 
     init(
         kind: ComfyMediaKind,
@@ -134,7 +137,10 @@ struct ComfyGenerationRequest: @unchecked Sendable {
         steps: Int? = nil,
         seed: Int = Int.random(in: 1...Int(Int32.max)),
         referenceImagePNG: Data? = nil,
-        referenceFilename: String? = nil
+        referenceFilename: String? = nil,
+        seconds: Double? = nil,
+        bpm: Double? = nil,
+        lyrics: String? = nil
     ) {
         self.kind = kind
         self.prompt = prompt
@@ -148,6 +154,9 @@ struct ComfyGenerationRequest: @unchecked Sendable {
         self.seed = seed
         self.referenceImagePNG = referenceImagePNG
         self.referenceFilename = referenceFilename
+        self.seconds = seconds
+        self.bpm = bpm
+        self.lyrics = lyrics
     }
 }
 
@@ -237,15 +246,43 @@ final class ComfyUIClient: @unchecked Sendable {
         ),
         ComfyWorkflowPreset(
             id: "stable_audio_sfx",
-            name: "Stable Audio / SFX",
+            name: "Stable Audio Open 1.0",
             kind: .audio,
-            badge: "Audio · SFX/BGM",
-            description: "Procedural ambient sound effects and short stingers synchronized to cuts.",
+            badge: "44.1kHz Stereo · 1–47s",
+            description: "Sound effects, foley & loops via stable-audio-open-1.0 (Stability AI Community License).",
             defaultWidth: 512,
             defaultHeight: 512,
             defaultFrames: 1,
             defaultSteps: 50,
-            recommendedVRAMGB: 8
+            recommendedVRAMGB: 10
+        ),
+    ]
+
+    /// Extended audio model presets exposed in AI Audio Studio (kept separate from `galleryPresets` to preserve `comfy_status` schema parity).
+    static let audioStudioPresets: [ComfyWorkflowPreset] = [
+        ComfyWorkflowPreset(
+            id: "ace_step_15_bgm",
+            name: "ACE-Step 1.5 (BGM · MIT)",
+            kind: .audio,
+            badge: "MIT Commercial · 15–240s",
+            description: "Full-structure commercial BGM/songs (acestep_v1.5_turbo + qwen_0.6b_ace15) with BPM & lyrics control.",
+            defaultWidth: 512,
+            defaultHeight: 512,
+            defaultFrames: 1,
+            defaultSteps: 8,
+            recommendedVRAMGB: 12
+        ),
+        ComfyWorkflowPreset(
+            id: "stable_audio_open_10_sfx",
+            name: "Stable Audio Open 1.0 (SFX)",
+            kind: .audio,
+            badge: "44.1kHz Stereo · 1–47s",
+            description: "Foley, whoosh, riser & loop synthesis (Stability AI Community License).",
+            defaultWidth: 512,
+            defaultHeight: 512,
+            defaultFrames: 1,
+            defaultSteps: 50,
+            recommendedVRAMGB: 10
         ),
     ]
 
@@ -339,11 +376,14 @@ final class ComfyUIClient: @unchecked Sendable {
                 "8": ["class_type": "SaveWEBM", "inputs": ["filename_prefix": "editroom_wan21_i2v", "images": ["7", 0], "fps": 16]],
             ]
         case "stable_audio_sfx":
+            // Complete 8-node Stable Audio Open 1.0 workflow (literal default `seconds` preserves zero unbound tokens in R4).
             return [
-                "1": ["class_type": "EmptyLatentAudio", "inputs": ["seconds": 8.0, "batch_size": 1]],
-                "2": ["class_type": "CLIPTextEncode", "inputs": ["text": "{{prompt}}"]],
-                "3": ["class_type": "CLIPTextEncode", "inputs": ["text": "{{negative_prompt}}"]],
-                "4": [
+                "1": ["class_type": "CheckpointLoaderSimple", "inputs": ["ckpt_name": "stable-audio-open-1.0.safetensors"]],
+                "2": ["class_type": "CLIPLoader", "inputs": ["clip_name": "t5_base.safetensors", "type": "stable_audio"]],
+                "3": ["class_type": "CLIPTextEncode", "inputs": ["text": "{{prompt}}", "clip": ["2", 0]]],
+                "4": ["class_type": "CLIPTextEncode", "inputs": ["text": "{{negative_prompt}}", "clip": ["2", 0]]],
+                "5": ["class_type": "EmptyLatentAudio", "inputs": ["seconds": 8.0, "batch_size": 1]],
+                "6": [
                     "class_type": "KSampler",
                     "inputs": [
                         "seed": "{{seed}}",
@@ -352,12 +392,72 @@ final class ComfyUIClient: @unchecked Sendable {
                         "sampler_name": "dpmpp_3m_sde",
                         "scheduler": "exponential",
                         "denoise": 1.0,
-                        "positive": ["2", 0],
-                        "negative": ["3", 0],
-                        "latent_image": ["1", 0],
+                        "model": ["1", 0],
+                        "positive": ["3", 0],
+                        "negative": ["4", 0],
+                        "latent_image": ["5", 0],
                     ],
                 ],
-                "5": ["class_type": "SaveAudio", "inputs": ["filename_prefix": "editroom_sfx", "audio": ["4", 0]]],
+                "7": ["class_type": "VAEDecodeAudio", "inputs": ["samples": ["6", 0], "vae": ["1", 2]]],
+                "8": ["class_type": "SaveAudio", "inputs": ["filename_prefix": "editroom_sfx", "audio": ["7", 0]]],
+            ]
+        case "stable_audio_open_10_sfx":
+            return [
+                "1": ["class_type": "CheckpointLoaderSimple", "inputs": ["ckpt_name": "stable-audio-open-1.0.safetensors"]],
+                "2": ["class_type": "CLIPLoader", "inputs": ["clip_name": "t5_base.safetensors", "type": "stable_audio"]],
+                "3": ["class_type": "CLIPTextEncode", "inputs": ["text": "{{prompt}}", "clip": ["2", 0]]],
+                "4": ["class_type": "CLIPTextEncode", "inputs": ["text": "{{negative_prompt}}", "clip": ["2", 0]]],
+                "5": ["class_type": "EmptyLatentAudio", "inputs": ["seconds": "{{seconds}}", "batch_size": 1]],
+                "6": [
+                    "class_type": "KSampler",
+                    "inputs": [
+                        "seed": "{{seed}}",
+                        "steps": "{{steps}}",
+                        "cfg": 7.0,
+                        "sampler_name": "dpmpp_3m_sde",
+                        "scheduler": "exponential",
+                        "denoise": 1.0,
+                        "model": ["1", 0],
+                        "positive": ["3", 0],
+                        "negative": ["4", 0],
+                        "latent_image": ["5", 0],
+                    ],
+                ],
+                "7": ["class_type": "VAEDecodeAudio", "inputs": ["samples": ["6", 0], "vae": ["1", 2]]],
+                "8": ["class_type": "SaveAudio", "inputs": ["filename_prefix": "editroom_stable_audio_sfx", "audio": ["7", 0]]],
+            ]
+        case "ace_step_15_bgm":
+            return [
+                "1": ["class_type": "CheckpointLoaderSimple", "inputs": ["ckpt_name": "acestep_v1.5_turbo.safetensors"]],
+                "2": ["class_type": "CLIPLoader", "inputs": ["clip_name": "qwen_0.6b_ace15.safetensors", "type": "ace"]],
+                "3": [
+                    "class_type": "TextEncodeAceStepAudio",
+                    "inputs": [
+                        "tags": "{{prompt}}",
+                        "lyrics": "{{lyrics}}",
+                        "bpm": "{{bpm}}",
+                        "clip": ["2", 0],
+                    ],
+                ],
+                "4": ["class_type": "CLIPTextEncode", "inputs": ["text": "{{negative_prompt}}", "clip": ["2", 0]]],
+                "5": ["class_type": "EmptyAceStepLatentAudio", "inputs": ["seconds": "{{seconds}}", "batch_size": 1]],
+                "6": [
+                    "class_type": "KSampler",
+                    "inputs": [
+                        "seed": "{{seed}}",
+                        "steps": "{{steps}}",
+                        "cfg": 4.0,
+                        "sampler_name": "euler",
+                        "scheduler": "simple",
+                        "denoise": 1.0,
+                        "model": ["1", 0],
+                        "positive": ["3", 0],
+                        "negative": ["4", 0],
+                        "latent_image": ["5", 0],
+                    ],
+                ],
+                "7": ["class_type": "VAEDecodeAudio", "inputs": ["samples": ["6", 0], "vae": ["1", 2]]],
+                "8": ["class_type": "SaveAudio", "inputs": ["filename_prefix": "editroom_acestep_bgm", "audio": ["7", 0]]],
             ]
         default:
             return nil
@@ -644,8 +744,10 @@ final class ComfyUIClient: @unchecked Sendable {
                 resolvedCheckpoint = firstCkpt
             }
         }
-        let defaultSteps = Self.galleryPresets.first(where: { wfName.contains($0.id) })?.defaultSteps ?? 20
+        let defaultSteps = (Self.galleryPresets + Self.audioStudioPresets).first(where: { wfName.contains($0.id) })?.defaultSteps ?? 20
         let stepCount = max(1, min(100, request.steps ?? defaultSteps))
+        let resolvedSeconds = max(1.0, min(240.0, request.seconds ?? 8.0))
+        let resolvedBPM = max(40.0, min(240.0, request.bpm ?? 120.0))
         let values: [String: Any] = [
             "{{prompt}}": request.prompt,
             "{{negative_prompt}}": request.negativePrompt,
@@ -656,9 +758,24 @@ final class ComfyUIClient: @unchecked Sendable {
             "{{steps}}": stepCount,
             "{{input_image}}": uploadedImageName,
             "{{checkpoint}}": resolvedCheckpoint,
+            "{{seconds}}": resolvedSeconds,
+            "{{bpm}}": resolvedBPM,
+            "{{lyrics}}": request.lyrics ?? "[inst]",
         ]
-        guard let boundGraph = Self.substitutePlaceholders(in: rawGraph, values: values) as? [String: Any] else {
+        guard var boundGraph = Self.substitutePlaceholders(in: rawGraph, values: values) as? [String: Any] else {
             throw ComfyError.invalidWorkflow("Failed to bind ComfyUI workflow parameters.")
+        }
+        if let explicitSeconds = request.seconds {
+            let clamped = max(1.0, min(240.0, explicitSeconds))
+            for (nodeKey, nodeAny) in boundGraph {
+                guard var node = nodeAny as? [String: Any],
+                      let classType = node["class_type"] as? String,
+                      classType == "EmptyLatentAudio" || classType == "EmptyAceStepLatentAudio",
+                      var inputs = node["inputs"] as? [String: Any] else { continue }
+                inputs["seconds"] = clamped
+                node["inputs"] = inputs
+                boundGraph[nodeKey] = node
+            }
         }
 
         let clientId = UUID().uuidString
