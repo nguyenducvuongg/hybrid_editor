@@ -215,10 +215,10 @@ struct AboutHybridEditorView: View {
     @ObservedObject private var themes = ThemeStore.shared
 
     private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.1"
     }
     private var build: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "24"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "25"
     }
 
     var body: some View {

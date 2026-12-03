@@ -29,11 +29,11 @@ done
 settings="$(xcodebuild -project "$PROJECT" -scheme "$SCHEME_NAME" -configuration Release -showBuildSettings 2>/dev/null || true)"
 if [[ -z "$VERSION" ]]; then
   VERSION="$(print -r -- "$settings" | awk -F' = ' '/ MARKETING_VERSION = /{print $2; exit}' | tr -d ' ')"
-  VERSION="${VERSION:-2.3.0}"
+  VERSION="${VERSION:-2.3.1}"
 fi
 if [[ -z "$BUILD_NUM" ]]; then
   BUILD_NUM="$(print -r -- "$settings" | awk -F' = ' '/ CURRENT_PROJECT_VERSION = /{print $2; exit}' | tr -d ' ')"
-  BUILD_NUM="${BUILD_NUM:-24}"
+  BUILD_NUM="${BUILD_NUM:-25}"
 fi
 
 WORK="$(mktemp -d /tmp/hybrid_editor_dmg_XXXXXX)"

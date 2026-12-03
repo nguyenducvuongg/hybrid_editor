@@ -3,6 +3,19 @@
   <channel>
     <title>Hybrid Editor</title>
     <item>
+      <title>Version 2.3.1</title>
+      <pubDate>Thu, 03 Dec 2026 15:34:07 +0000</pubDate>
+      <sparkle:version>25</sparkle:version>
+      <sparkle:shortVersionString>2.3.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <link>https://github.com/nguyenducvuongg/hybrid_editor/releases/tag/v2.3.1</link>
+      <changes><![CDATA[v2.3.1 Hybrid Editor Release:
+- 3 New Built-in Runtime Editor Skills (5 -> 8): Added `style-clone-template`, `ai-audio-studio`, and `google-media-studio` to built-in SKILL.md library and Settings > Explore catalog.
+- Apple Silicon CoreAudio Stability & CI Slimming: Fixed CoreAudio `AudioScrubber` deinit race (`OSAllocatedUnfairLock`), guarded heavy SelfTest bodies under `#if DEBUG`, cleared Swift 6 warnings, and updated docs & THIRD_PARTY_NOTICES.
+- Live Sparkle EdDSA Auto-Update Ready: Cryptographically signed DMG upgrading directly from v2.3.0 inside Hybrid Editor > Check for Updates.]]></changes>
+      <enclosure url="https://github.com/nguyenducvuongg/hybrid_editor/releases/download/v2.3.1/Hybrid-Editor-2.3.1.dmg" sparkle:edSignature="CamRgFUkrqS3ueg/DG9XnHBTI+efhDod7QaFhXzf5hsiWteACtDFPXZZbiYD82KgEgRHH0iGws6LiOgLlfA1Bg==" length="13651609" type="application/octet-stream"/>
+    </item>
+    <item>
       <title>Version 2.3.0</title>
       <pubDate>Wed, 02 Dec 2026 15:23:32 +0000</pubDate>
       <sparkle:version>24</sparkle:version>
