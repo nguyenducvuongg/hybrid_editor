@@ -185,8 +185,8 @@ enum EcosystemV20Test {
                FileManager.default.fileExists(atPath: pluginDir.path) {
                 let rawCat = try Data(contentsOf: catFile)
                 let decoded = try JSONDecoder().decode(CommunityCatalog.self, from: rawCat)
-                guard decoded.schemaVersion == 1, decoded.entries.count >= 6 else {
-                    return fail("D2", "assets/catalog/community_catalog.json invalid")
+                guard decoded.schemaVersion == 1, decoded.entries.count >= 9 else {
+                    return fail("D2", "assets/catalog/community_catalog.json invalid (entries=\(decoded.entries.count))")
                 }
                 let host = PluginHost(baseDir: root.appendingPathComponent("PluginInstall", isDirectory: true))
                 let installed = try host.installFromLocal(directory: pluginDir)

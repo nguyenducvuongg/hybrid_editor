@@ -70,7 +70,7 @@ final class ExploreCatalogStore: ObservableObject {
 
     static let embeddedCatalog = CommunityCatalog(
         schemaVersion: 1,
-        updatedAt: "2026-11-28",
+        updatedAt: "2026-12-03",
         entries: [
             CommunityCatalogEntry(
                 id: "vietnamese-shorts-creator",
@@ -126,6 +126,39 @@ final class ExploreCatalogStore: ObservableObject {
                 githubSource: "nguyenducvuongg/hybrid_editor/tree/main/assets/editor-skills/stock-media-finder",
                 tier: nil,
                 tags: ["stock", "pexels", "pixabay", "video", "photo"]
+            ),
+            CommunityCatalogEntry(
+                id: "style-clone-template",
+                name: "Style Clone & Template Architect",
+                kind: .skill,
+                category: "Style & Templates",
+                description: "Trích xuất StyleProfile Metal, dựng bố cục từ TemplateDescriptor và nhân bản style 5 lớp có kiểm soát với Clip Lock.",
+                author: "hybrid_edit_vid",
+                githubSource: "nguyenducvuongg/hybrid_editor/tree/main/assets/editor-skills/style-clone-template",
+                tier: nil,
+                tags: ["style clone", "template", "lut", "pacing", "tiếng việt"]
+            ),
+            CommunityCatalogEntry(
+                id: "ai-audio-studio",
+                name: "AI Audio Studio (Voiceover + ACE-Step + SFX)",
+                kind: .skill,
+                category: "Audio & Music",
+                description: "Sinh giọng đọc đồng bộ phụ đề (-16 LUFS), nhạc nền ACE-Step 1.5 MIT / Lyria 3.5 và hiệu ứng Stable Audio Open 1.0 kèm Auto-Ducking.",
+                author: "hybrid_edit_vid",
+                githubSource: "nguyenducvuongg/hybrid_editor/tree/main/assets/editor-skills/ai-audio-studio",
+                tier: nil,
+                tags: ["voiceover", "tts", "ace-step", "stable-audio", "bgm", "sfx", "tiếng việt"]
+            ),
+            CommunityCatalogEntry(
+                id: "google-media-studio",
+                name: "Google Media Studio (Nano Banana 2.1 + Omni 1.2 + Flow)",
+                kind: .skill,
+                category: "Google AI Media",
+                description: "Tạo ảnh Nano Banana 2.1 (tối đa 14 refs), video Omni 1.2 Flash 3-15s và nhận tệp từ Google Flow Inbox trong 1 AgentTurn.",
+                author: "hybrid_edit_vid",
+                githubSource: "nguyenducvuongg/hybrid_editor/tree/main/assets/editor-skills/google-media-studio",
+                tier: nil,
+                tags: ["google", "gemini", "nano-banana", "omni", "google-flow", "video", "image"]
             ),
             CommunityCatalogEntry(
                 id: "vietnamese-cinematic-pack",

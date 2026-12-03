@@ -383,9 +383,47 @@ final class SkillRegistry: ObservableObject {
         4. Chèn B-roll `V2`+ (`search_broll` -> `search_stock_media` -> `comfy_generate` -> `insert_broll_overlay`) và khớp nhịp nhạc `beat_sync_cuts`.
         5. Gọi `auto_duck_bgm(duck_db: -14)` hạ nhạc nền mượt dưới giọng nói và xác minh qua `preview_timeline_strip`.
         """),
+        ("style-clone-template", """
+        ---
+        name: style-clone-template
+        description: Trích xuất StyleProfile từ video tham chiếu, dựng bố cục từ TemplateDescriptor nhiều slot và nhân bản style có kiểm soát trong 1 AgentTurn bảo toàn Clip Lock.
+        ---
+
+        # Style Clone & Template Workflow (`v2.2+`)
+        1. Tìm mẫu hoặc style sẵn có bằng `search_resources` (`kind: "template"` hoặc `"style_profile"`), hoặc trích xuất mới từ video tham chiếu bằng `extract_video_style` rồi liệt kê bằng `list_style_profiles`.
+        2. Kiểm tra slot bắt buộc và hướng dẫn style của resource qua `get_resource_manifest(asset_id: ...)`.
+        3. Gọi `get_project` xác định các clip/track đã khóa (`isLocked == true`), tuyệt đối tôn trọng không sửa đè clip đã khóa.
+        4. Dựng cấu trúc slot bằng `apply_template` (nếu áp dụng mẫu) rồi chạy dry-run `plan_style_clone(style_id: ..., expected_revision: ...)` để xem diff 5 lớp (`Pacing`, `Transitions`, `Color`, `Audio`, `Captions`).
+        5. Xác nhận thực thi qua `apply_style_clone` trong 1 `AgentTurn` (hỗ trợ hoàn tác trọn gói `⌘Z`) và kiểm tra bằng `preview_timeline_strip`.
+        """),
+        ("ai-audio-studio", """
+        ---
+        name: ai-audio-studio
+        description: Tạo giọng đọc thuyết minh từ phụ đề tiếng Việt (-16 LUFS), sinh nhạc nền sạch bản quyền (ACE-Step 1.5 MIT / Lyria 3.5) và hiệu ứng âm thanh (Stable Audio Open 1.0) kèm auto-ducking trong 1 AgentTurn.
+        ---
+
+        # AI Audio Studio (`v2.3+`)
+        1. Gọi `get_project` kiểm tra phụ đề/transcript trên timeline (nếu chưa có thoại, chạy `transcribe_aroll(language: "vi")` trước).
+        2. Sinh giọng đọc đồng bộ phụ đề bằng `generate_voiceover_from_captions(sync_mode: "strict_sync", voice: "vi-VN", auto_duck_bgm: true)` để chuẩn hóa về `-16 LUFS` và đặt lên track thoại.
+        3. Sinh nhạc nền thương mại an toàn bằng `generate_bgm(prompt: "...", backend: "ace_step_15", duration_sec: ..., auto_duck_bgm: true)` (hoặc `lyria_35` nếu máy RAM hạn chế và đã cấu hình Gemini key).
+        4. Tạo tiếng động chuyển cảnh / điểm nhấn bằng `generate_sfx(prompt: "whoosh transition", align_time: ..., tags: ["whoosh"])`, đồng thời dùng `beat_sync_cuts` và `auto_duck_bgm` nếu cần khớp nhịp mượt hơn.
+        5. Mọi tệp sinh ra lưu tại `<Project>/Generated Media/Audio/` + `AssetRegistry`, hoàn tác trọn gói 1 bước `⌘Z`.
+        """),
+        ("google-media-studio", """
+        ---
+        name: google-media-studio
+        description: Tạo/chỉnh sửa ảnh bằng Gemini Nano Banana 2.1 (tối đa 14 ảnh tham chiếu) và video chuyển động 3-15s bằng Omni 1.2 Flash (first/last frame) hoặc phối hợp Flow Inbox, lưu thẳng vào dự án trong 1 AgentTurn.
+        ---
+
+        # Dual-Mode Google Media Studio (`v2.3+`)
+        1. Gọi `get_project` để lấy tỷ lệ khung (`16:9` / `9:16`) và xác định clip tham chiếu trên timeline (`clip_id`) nếu cần giữ đồng nhất nhân vật hoặc chuyển tiếp khung hình.
+        2. Tạo/sửa ảnh minh họa chất lượng cao với `generate_google_image(prompt: "...", model: "gemini-nano-banana-2.1", aspect_ratio: "...", resolution: "1K", reference_clip_ids: [...], place_at: ...)` (hỗ trợ tối đa `14` ảnh tham chiếu).
+        3. Tạo hoặc nối tiếp video `3–15s` với `generate_google_video(prompt: "...", aspect_ratio: "...", resolution: "720p", duration_sec: 5, first_frame_clip_id: ..., last_frame_clip_id: ..., place_at: ...)` *(mặc định `720p` để tối ưu chi phí; tối đa `10s` khi dùng 2 khung hình đầu/cuối hoặc extend)*.
+        4. Nếu người dùng vừa tải media từ **Google Flow Companion Bridge** vào `Flow Inbox`, gọi `list_media` để lấy ngay `asset_id` mới nhất và đặt lên B-roll bằng `insert_broll_overlay`, kiểm chứng qua `preview_timeline_strip`.
+        """),
     ]
 
-    /// Seeds the 4 built-in editor workflow skills idempotently into `baseDir`.
+    /// Seeds the 8 built-in editor workflow skills idempotently into `baseDir`.
     @discardableResult
     func seedBuiltInSkills(force: Bool = false) -> Int {
         let fm = FileManager.default

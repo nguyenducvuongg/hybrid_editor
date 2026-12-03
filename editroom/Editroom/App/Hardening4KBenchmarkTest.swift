@@ -978,11 +978,21 @@ enum Hardening4KBenchmarkTest {
             let seededSecond = reg.seedBuiltInSkills()
             let ids = Set(reg.skills.map(\.id))
             let expectedIDs = Set(SkillRegistry.builtInSkillSpecs.map(\.id))
-            guard seededFirst == expectedIDs.count,
+            guard expectedIDs.count == 8,
+                  seededFirst == expectedIDs.count,
                   seededSecond == 0,
                   ids == expectedIDs,
+                  ids.contains("style-clone-template"),
+                  ids.contains("ai-audio-studio"),
+                  ids.contains("google-media-studio"),
                   reg.skills.allSatisfy({ if case .builtIn = $0.source { return true }; return false }) else {
-                return fail("V5", "seedBuiltInSkills mismatch: first=\(seededFirst), second=\(seededSecond), ids=\(ids)")
+                return fail("V5", "seedBuiltInSkills mismatch: first=\(seededFirst), second=\(seededSecond), count=\(expectedIDs.count), ids=\(ids)")
+            }
+            let v23Prompt = reg.composePromptSection(explicitSlugs: ["style-clone-template", "ai-audio-studio", "google-media-studio"])
+            guard v23Prompt.contains("plan_style_clone"),
+                  v23Prompt.contains("generate_voiceover_from_captions"),
+                  v23Prompt.contains("generate_google_video") else {
+                return fail("V5", "new v2.3.1 built-in skills missing expected MCP tool instructions")
             }
 
             let stockView = StockLibraryView(model: model)
