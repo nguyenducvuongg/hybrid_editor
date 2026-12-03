@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>AI-Native macOS Video Editor built on Editroom (Swift · SwiftUI · AVFoundation · Metal · MCP)</strong><br />
-  <sub>Transitional AI Agent Editing + Vietnamese Smart A-Roll + 3-Tier B-Roll Engine (Local FTS5 · Pexels/Pixabay · ComfyUI Colab)</sub>
+  <sub>Transitional AI Agent Editing + Vietnamese Smart A-Roll + Metal Style Clone + AI Audio Studio + Dual-Mode Google Media (`78` MCP Tools)</sub>
 </p>
 
 <p align="center">
@@ -23,20 +23,17 @@
 
 > **Legacy Archive:** The earlier Rust + Slint prototype based on `jub0t/Concat` is preserved intact on the [`archive/concat-m1`](../../tree/archive/concat-m1) branch (`concat-m1-archive` tag).
 
-### Key Capabilities (`M1-E` → `v2.0` Complete Roadmap)
+### Key Capabilities (`M1-E` → `v2.3.1` Complete Capabilities)
 
 | Milestone | Scope | Highlights |
 | :--- | :--- | :--- |
-| **M1-E** | Core Guardrails & Hybrid MCP | `HybridStorage` (`HYBRID_EDIT_DATA_DIR`, UTF-8 safe caches), `SessionLease` (`0o600`, `SIGKILL` recovery), transactional `AgentTurn` (`⌘Z` unified undo), `apply_edl_patch`, `preview_timeline_strip` |
-| **M2-E** | Extensions & Multi-Provider Backend | Keychain/0o600 `SecretStore`, `SkillRegistry` (local & GitHub `SKILL.md`), 2-tier `PluginHost` (trusted MCP sidecars + LUTs/workflows), `ChatSessionStore` (Gemini, OpenAI-compatible, Ollama, Claude/Codex CLI) |
-| **M3-E** | Native Hybrid UI | Collapsible Agent Chat sidebar (`⌘L`), `/skill` & `@playhead` composer, Undo-per-turn card, `Settings` tabs (`Skills`, `Plugins`, `Integrations`), `Library` browser |
-| **M4-E** | ComfyUI Colab & Stock Media | `TunnelManager` (Cloudflare / Tailscale / SSH injection-safe args), `ComfyUIClient` (REST/WS + I2V reference upload + Colab `.ipynb`), `Pexels` + `Pixabay` parallel search, contact sheets & `Sources.txt` |
-| **M5-E** | Smart A-Roll VI & 3-Tier B-Roll | `AudioVAD` + `WhisperCPPProvider` (`P6` zero-hallucination 10s silence guard), persistent **SQLite3 FTS5** index (`đ -> d` normalization), `LocalVLMVisionProvider` + Apple Vision fallback, 3-tier B-roll ladder |
-| **M6-E** | Hardening & 5-Round 4K E2E | `ThisDeviceOnly` Keychain + `SecretRedactor`, Plugin env allowlist & core-secret block, Git hook & SSH option guards, strict IPv4/IPv6 `[::1]` MCP Host/Origin, `DELETE /mcp` cleanup, 5-round 4K HEVC E2E |
-| **v1.1** | Core Audit Fixes (`10/10`) | In-app tool filtering + `import_media` inside `AgentTurn`, multimodal tool screenshots (`inlineData` / `image_url`), Gemini schema sanitizer, streaming & Stop rollback, dynamic ComfyUI checkpoints, Stock `Add V2`, 5 auto-seeded built-in skills |
-| **v1.2** | Vietnamese Creator Suite | Word-level CapCut/Karaoke caption presets (`generate_vietnamese_captions`), BGM auto-ducking (`auto_duck_bgm`) & beat-aligned cuts (`beat_sync_cuts` via `MediaAnalyzer.music`), visual `Library > B-Roll` FTS5 browser with 1-click `Add V2` |
-| **v1.3** | Studio & Auto-Reframe | Apple Vision dynamic face-tracking `16:9 → 9:16/1:1/4:5` (`AutoReframeEngine`, `analyze_reframe`, `ExportSheet` toggle), 4 curated ComfyUI Workflow Gallery templates (`flux_schnell`, `flux_dev`, `wan21_i2v`, `stable_audio_sfx`) & live WebSocket denoising progress (`ComfyProgressMonitor`) |
-| **v2.0** | Release CI/CD & Explore | `Settings > Explore` marketplace (`ExploreCatalogStore`, `browse_catalog`, `vietnamese-cinematic-pack` LUT/workflow Tier B plugin), Sparkle `appcast.xml`, `./scripts/package-dmg.sh` & GitHub Actions CI/Release (`macos-15`, 8 suites) |
+| **M1-E → M6-E** | Guardrails, UI, Providers & 4K E2E | `HybridStorage` (`HYBRID_EDIT_DATA_DIR`), `SessionLease` (`0o600`, `SIGKILL` recovery), `AgentTurn` (`⌘Z` unified undo), Keychain `SecretStore`, `SkillRegistry`, 2-tier `PluginHost`, ComfyUI Colab/Stock, Whisper Metal + VAD + SQLite FTS5 (`đ -> d`), IPv4/IPv6 `[::1]` MCP hardening |
+| **v1.1 → v1.3** | Audit Fixes, VN Suite & Auto-Reframe | Multimodal chat (`inlineData`/`image_url`), Stop rollback, word-level CapCut/Karaoke captions, `auto_duck_bgm`, `beat_sync_cuts`, visual `Library > B-Roll`, Apple Vision `AutoReframeEngine` (`16:9 → 9:16`), curated ComfyUI gallery & WS progress |
+| **v2.0** | Release CI/CD & Explore | `Settings > Explore` catalog (`ExploreCatalogStore`, `browse_catalog`, `vietnamese-cinematic-pack`), Sparkle `appcast.xml`, `scripts/package-dmg.sh` & GitHub Actions CI |
+| **v2.1** | Asset Registry & Style Extractor | Unified SQLite3 WAL + FTS5 catalog (`AssetRegistry` + `MediaBookmarkStore` + SHA-256 `ResourcePackInstaller`), Metal NV12 shot boundary detector (`F1 = 1.00`), HDR-safe `17×17×17` `.cube` LUT approximator, `StyleProfile` Vault |
+| **v2.2.0** | Templates & Controlled Style Clone | `TemplateInstantiator` (`4` `SlotFitPolicy` modes + stretch ripple), `StyleClonePlanner` dry-run diff + 5 intensity sliders & 120Hz CoreAnimation `StyleDiffOverlayLayer`, `Clip.isLocked` (`⌥L`), `expected_revision` → `REVISION_CONFLICT` |
+| **v2.2.1** *(in `v2.3.0`)* | Stability, Unified UI & Agent Onboarding | Fixed Antigravity `agy` `--print=` flag & `--disable-slash-commands`, CoreAudio safe fallback in `AudioStream`, consolidated 3-tab `AI & Connections` settings (`gemini-4-hydrogen` default), `AgentDiagnosticsService` + First-Launch Onboarding wizard |
+| **v2.3.0 → v2.3.1** | Script Cut, Metal FX, Audio Studio & Google Media | Transcript-synced cut (`TranscriptMap`) + `AutoPunchIn` + 5 Metal FX (`4K60`) + `AutoSFXEngine`; **AI Audio Studio** (3-tier TTS `-16 LUFS`, `ACE-Step 1.5` MIT, `Stable Audio Open 1.0`); **Dual-Mode Google Media Studio** (`Nano Banana 2.1`, `Omni 1.2 Flash`, `Google Flow` Bridge + 0%-idle-CPU `DispatchSource` Flow Inbox, `AppleSiliconGovernor`, APFS `clonefile`); `8` built-in runtime skills & Sparkle EdDSA auto-update |
 
 ---
 
@@ -49,45 +46,48 @@ hybrid_editor/
 │   │   ├── App/                 # App entry point & offline deterministic test runners
 │   │   ├── Agent/               # Multi-provider AI backend & ChatSessionStore
 │   │   ├── Engine/              # PlaybackEngine, CompositionBuilder, Exporter, Transcripts
-│   │   ├── Extensions/          # SecretStore, SkillRegistry, PluginHost, IntegrationPrefs
-│   │   ├── MCP/                 # HTTP MCPServer, SessionLease, MCPTools & MCPTools+Hybrid (18 tools)
+│   │   ├── Extensions/          # SecretStore, SkillRegistry, PluginHost, ExploreCatalog
+│   │   ├── MCP/                 # HTTP MCPServer, SessionLease, AgentConnect, Diagnostics & 78 MCP tools (43 core + 35 Hybrid)
 │   │   ├── Model/               # EditorModel, Project, AgentTurn, HybridStorage, Workspace
-│   │   ├── Providers/           # ComfyUI/, Stock/, Speech/ (Whisper+VAD), BRoll/ (FTS5+VLM)
-│   │   └── UI/                  # AgentChatPanel, ExtensionsSettingsView, StockLibraryView, Timeline
+│   │   ├── Providers/           # Audio/ (TTS, ACE-Step, Stable Audio), Google/ (Gemini & Flow), ComfyUI/, Stock/, Speech/, BRoll/
+│   │   ├── Registry/            # AssetRegistry, AssetDatabase (SQLite FTS5 VN), BuiltInAssetSeeds, Templates
+│   │   └── UI/                  # AgentChatPanel, Unified Settings, AudioStudioView, GoogleMediaStudioView, Timeline
 │   └── Vendor/ffmpeg/           # LGPL-2.1+ FFmpeg sidecar binary
 ├── assets/
 │   ├── catalog/                 # Community Explore Skills & Plugins JSON catalog (`community_catalog.json`)
 │   ├── comfy-workflows/         # Curated ComfyUI API templates (`flux_schnell`, `flux_dev`, `wan21_i2v`, `stable_audio_sfx`)
-│   ├── editor-skills/           # Runtime video-editing SKILL.md workflows (5 built-in skills)
+│   ├── editor-skills/           # Runtime video-editing SKILL.md workflows (8 built-in skills)
 │   ├── plugins/                 # Sample Tier B asset pack (`vietnamese-cinematic-pack`)
 │   └── colab/                   # `editroom_comfyui_colab.ipynb` (Cloudflare/Tailscale GPU setup)
 ├── scripts/
-│   └── package-dmg.sh           # Self-contained macOS DMG + SHA-256 + Sparkle appcast.xml packager
-├── specs/                       # Spec Kit design specs, contracts & checklists (`001..011`)
+│   └── package-dmg.sh           # Self-contained macOS DMG + SHA-256 + Sparkle EdDSA appcast.xml packager
+├── specs/                       # Spec Kit design specs, contracts & checklists (`001..015`)
 ├── docs/
 │   ├── ARCHITECTURE.md          # Detailed invariants (`I1–I6`), MCP tools & 3-tier B-roll ladder
-│   └── kit/                     # Antigravity Starter Kit docs
+│   ├── kit/                     # Antigravity Starter Kit docs
+│   └── superpowers/             # Superpowers completion specs (`v2.3.1 → v3.0`) & plans
 ├── .specify/                    # Constitution v2.0.0 & Spec Kit templates
 ├── .agents/                     # Dev-workflow skills & Graphify rules
 ├── PROJECT.md                   # Engineering changelog & empirical M4 Pro test metrics
 ├── LICENSE                      # MIT License
-└── THIRD_PARTY_NOTICES.md       # Attributions (Editroom, Sparkle, FFmpeg, SQLite3)
+└── THIRD_PARTY_NOTICES.md       # Attributions (Editroom, Sparkle, FFmpeg, SQLite3, ACE-Step 1.5, Stable Audio Open, Google APIs)
 ```
 
 ---
 
 ## Build & Empirical Test Suites (macOS Apple Silicon)
 
-Open `editroom/Editroom.xcodeproj` in Xcode, or build and run the offline test runners from Terminal:
+Open `editroom/Editroom.xcodeproj` in Xcode, or build and run all **14 offline verification suites** from Terminal:
 
 ```bash
-# 1. Build Debug (ad-hoc signed locally)
+# 1. Build Debug (ad-hoc signed locally, Apple Silicon batching off for clean incremental speed)
 xcodebuild -project editroom/Editroom.xcodeproj -scheme Editroom -configuration Debug \
-  -derivedDataPath /tmp/hybrid_edit_editroom_dd CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build
+  -derivedDataPath /tmp/hybrid_edit_editroom_dd ONLY_ACTIVE_ARCH=YES SWIFT_ENABLE_BATCH_MODE=NO \
+  CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build
 
-BIN="/tmp/hybrid_edit_editroom_dd/Build/Products/Debug/Editroom.app/Contents/MacOS/Editroom"
+BIN="/tmp/hybrid_edit_editroom_dd/Build/Products/Debug/Hybrid Editor.app/Contents/MacOS/Hybrid Editor"
 
-# 2. Run all 8 offline verification suites (isolated via HYBRID_EDIT_DATA_DIR)
+# 2. Run all 14 offline verification suites
 HYBRID_EDIT_DATA_DIR=/tmp/hybrid_edit_test_1 "$BIN" --hybrid-test /tmp/hybrid_out_1           # 7/7 checks (T1-T7)
 HYBRID_EDIT_DATA_DIR=/tmp/hybrid_edit_test_2 "$BIN" --extensions-test /tmp/hybrid_out_2       # 7/7 checks (E1-E7)
 HYBRID_EDIT_DATA_DIR=/tmp/hybrid_edit_test_3 "$BIN" --media-providers-test /tmp/hybrid_out_3  # 6/6 checks (M1-M6)
@@ -95,11 +95,24 @@ HYBRID_EDIT_DATA_DIR=/tmp/hybrid_edit_test_4 "$BIN" --smart-editing-test /tmp/hy
 HYBRID_EDIT_DATA_DIR=/tmp/hybrid_edit_test_5 "$BIN" --hardening-4k-test /tmp/hybrid_out_5     # 11/11 checks (H1-H6, V1-V5)
 "$BIN" --creator-v12-test                                                                      # 6/6 checks (C1-C6)
 "$BIN" --studio-v13-test                                                                       # 5/5 checks (R1-R5)
-"$BIN" --ecosystem-v20-test                                                                    # 5/5 checks (D1-D5)
+"$BIN" --ecosystem-v20-test                                                                    # 6/6 checks (D1-D6)
+"$BIN" --style-v21-test                                                                        # 14/14 checks (S0-S2)
+"$BIN" --clone-v22-test                                                                        # 7/7 checks (C2-1..C2-7)
+"$BIN" --stability-v221-test                                                                   # 6/6 checks (S1-S6)
+"$BIN" --polish-v23-test                                                                       # 6/6 checks (P1-P6)
+"$BIN" --audio-gen-v23-test                                                                    # 6/6 checks (A1-A6)
+"$BIN" --google-media-v23-test                                                                 # 6/6 checks (G1-G6)
 
-# 3. Package verified macOS DMG & Sparkle appcast.xml
+# 3. Package verified macOS DMG & sign Sparkle appcast.xml (Open-Source Beta)
 ./scripts/package-dmg.sh --out dist
 ```
+
+### Installing Open-Source Beta DMG & In-App Sparkle Auto-Updates
+- Drag `Hybrid Editor.app` from `Hybrid-Editor-<version>.dmg` into `/Applications` and clear Gatekeeper quarantine once:
+  ```zsh
+  xattr -cr "/Applications/Hybrid Editor.app"
+  ```
+- Starting with **`v2.3.0`+**, releases are cryptographically signed via **Sparkle Ed25519 (`SUPublicEDKey`)** so in-app updates (**Hybrid Editor → Check for Updates…**) upgrade cleanly between releases (`v2.3.0 → v2.3.1 → v2.4+`) while preserving `.room` projects, settings, API keys, and `~/.gemini/` MCP config.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [PROJECT.md](PROJECT.md) for detailed MCP tool schemas, architecture notes, and M4 Pro verification logs.
 
@@ -107,9 +120,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [PROJECT.md](PROJECT.md) fo
 
 ## Tiếng Việt
 
-**Hybrid Editor (`hybrid_edit_vid`)** là trình dựng phim native cho macOS Apple Silicon, xây dựng trên lõi [`robbietilton/Editroom`](https://github.com/robbietilton/Editroom) (`Swift / SwiftUI / AVFoundation / Metal`). Ứng dụng kết hợp chỉnh sửa timeline trực tiếp của người dùng với tác tử AI (**Agent Chat `⌘L`** + **MCP Server**), cài đặt **Skill / Plugin cộng đồng qua `Settings > Explore` hoặc GitHub**, tạo sinh media trên **ComfyUI Google Colab**, tìm **Stock miễn phí (Pexels/Pixabay)**, cùng bộ **Smart A-Roll Tiếng Việt (Whisper + VAD chống ảo giác)**, **Smart B-Roll 3 tầng (Local SQLite FTS5 -> Stock -> ComfyUI)**, **phụ đề Karaoke Tiếng Việt theo từng từ (`CapCut` / `Karaoke Pill`)**, **Auto-Ducking nhạc nền**, **khớp cắt theo nhịp Beat**, **Auto-Reframe bám khuôn mặt `16:9 → 9:16`** và **đóng gói DMG + Sparkle + GitHub Actions CI/CD**.
+**Hybrid Editor (`hybrid_edit_vid`)** là trình dựng phim native cho macOS Apple Silicon, xây dựng trên lõi [`robbietilton/Editroom`](https://github.com/robbietilton/Editroom) (`Swift / SwiftUI / AVFoundation / Metal`). Ứng dụng kết hợp chỉnh sửa timeline trực tiếp với tác tử AI (**Agent Chat `⌘L`** + **MCP Server** `78` công cụ, **1-step Undo `⌘Z`**), hệ sinh thái **Skill / Plugin (`8` built-in skills)**, **Metal Style Extractor & Controlled Style Clone**, **Script Cut & 5 hiệu ứng Metal 4K60**, **AI Audio Studio** (`SubtitleVoiceoverEngine` `-16 LUFS`, `ACE-Step 1.5`, `Stable Audio Open 1.0`), **Dual-Mode Google Media Studio** (`Nano Banana 2.1`, `Omni 1.2 Flash`, `Google Flow` Bridge + `DispatchSource` `Flow Inbox`), và tự động cập nhật trong ứng dụng qua **Sparkle EdDSA**.
 
 > **Lưu trữ mã nguồn Concat cũ:** Phiên bản thử nghiệm Rust/Slint trước đây dựa trên `jub0t/Concat` được giữ nguyên tại nhánh [`archive/concat-m1`](../../tree/archive/concat-m1) và tag `concat-m1-archive`.
 
 ### Lộ trình hiện tại
-- ✅ **Hoàn tất trọn vẹn lộ trình `v1.0 → v2.0` (`M1-E → M6-E`, `v1.1`, `v1.2`, `v1.3`, `v2.0`)**, kiểm chứng thực nghiệm **53/53 bài test tự động trên 8 suite** trên Apple M4 Pro cùng file `Editroom-2.0.0.dmg` sạch.
+- ✅ **Hoàn tất 10/14 Checkpoints (`M1-E → M6-E`, `v1.1 → v2.0`, `v2.1`, `v2.2.0`, `v2.2.1`, `v2.3.0` + chặng chốt nền `v2.3.1`)**, đạt **14/14 bộ kiểm thử offline PASS** trên Apple Silicon cùng bộ cài Open-Source Beta (`Ad-hoc + Sparkle EdDSA`).
+- 🎯 **Tiếp theo:** Chặng **`v2.4.0`** (`CP-4.1` Batch Style & Template Queue RAM `< 1.5 GB`, `CP-4.2` On-Demand CoreML ANE Stems + `compare_style_fidelity` → `79` tools) và **`v3.0.0`** (`CP-5.1` Homebrew Cask + `CP-5.2` 4 gói Creator Resource Packs + `--release-v30-test` `16/16` suite).
