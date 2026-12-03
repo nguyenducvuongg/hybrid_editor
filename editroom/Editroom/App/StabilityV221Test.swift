@@ -297,7 +297,14 @@ enum StabilityV221Test {
             _ = idleStream?.outputLatency
             idleStream = nil
             try? await Task.sleep(nanoseconds: 20_000_000)
-            log("PASS [S3] AudioStream safe attach, silent-clock lifecycle & deinit verified")
+            for _ in 0..<5 {
+                var scrubber: AudioScrubber? = AudioScrubber()
+                scrubber?.warmUp()
+                scrubber?.play(at: 0)
+                try? await Task.sleep(nanoseconds: 10_000_000)
+                scrubber = nil
+            }
+            log("PASS [S3] AudioStream & AudioScrubber safe attach, silent-clock lifecycle & deinit verified")
         }
 
         // =========================================================================

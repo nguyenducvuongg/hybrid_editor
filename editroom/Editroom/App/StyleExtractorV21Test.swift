@@ -667,7 +667,7 @@ enum StyleExtractorV21Test {
 
     // MARK: - Deterministic AVAssetWriter Fixture
 
-    private static func makeSyntheticStyleFixture(at url: URL) async throws {
+    nonisolated private static func makeSyntheticStyleFixture(at url: URL) async throws {
         try? FileManager.default.removeItem(at: url)
         let width = 320
         let height = 180
@@ -787,12 +787,13 @@ enum StyleExtractorV21Test {
         videoInput.markAsFinished()
         audioInput.markAsFinished()
 
+        let writerBox = UnsafeSendable(writer)
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            writer.finishWriting { cont.resume() }
+            writerBox.value.finishWriting { cont.resume() }
         }
     }
 
-    private static func makePCM16SampleBuffer(samples: [Int16], sampleRate: Int, pts: CMTime) -> CMSampleBuffer? {
+    nonisolated private static func makePCM16SampleBuffer(samples: [Int16], sampleRate: Int, pts: CMTime) -> CMSampleBuffer? {
         let byteCount = samples.count * MemoryLayout<Int16>.stride
         var block: CMBlockBuffer?
         CMBlockBufferCreateWithMemoryBlock(
@@ -803,7 +804,7 @@ enum StyleExtractorV21Test {
             customBlockSource: nil,
             offsetToData: 0,
             dataLength: byteCount,
-            flags: 0,
+            flags: UInt32(kCMBlockBufferAssureMemoryNowFlag),
             blockBufferOut: &block
         )
         guard let block else { return nil }

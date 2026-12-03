@@ -13,54 +13,71 @@ final class AudioScrubber: @unchecked Sendable {
     /// Longer edits aren't held in memory; scrubbing falls back to reading from the media.
     static let maxSeconds = 45.0 * 60
 
-    private let engine = AVAudioEngine()
-    private var source: AVAudioSourceNode!
-    private var lock = os_unfair_lock()
+    private struct BufferState: Sendable {
+        var samples: [Int16] = []     // interleaved stereo
+        var readFrame = 0
+        var remaining = 0
+        var fadeIn = 0
+    }
 
-    // Shared with the render callback, under `lock`.
-    private var samples: [Int16] = []     // interleaved stereo
-    private var readFrame = 0
-    private var remaining = 0
-    private var fadeIn = 0
+    private let engine = AVAudioEngine()
+    private let source: AVAudioSourceNode
+    private let buffer: OSAllocatedUnfairLock<BufferState>
 
     private var fingerprint: Int?
     private var renderTask: Task<Void, Never>?
     private(set) var ready = false
 
     init() {
+        let buffer = OSAllocatedUnfairLock(initialState: BufferState())
+        self.buffer = buffer
         let format = AVAudioFormat(standardFormatWithSampleRate: Self.rate, channels: 2)!
-        source = AVAudioSourceNode(format: format) { [unowned self] _, _, frameCount, list -> OSStatus in
+        self.source = AVAudioSourceNode(format: format) { _, _, frameCount, list -> OSStatus in
             let bufs = UnsafeMutableAudioBufferListPointer(list)
             guard bufs.count >= 2, let l = bufs[0].mData?.assumingMemoryBound(to: Float.self),
                   let r = bufs[1].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
-            os_unfair_lock_lock(&self.lock)
-            var pos = self.readFrame, remain = self.remaining, fade = self.fadeIn
-            let count = self.samples.count / 2
-            self.samples.withUnsafeBufferPointer { s in
-                for i in 0..<Int(frameCount) {
-                    if remain > 0, pos < count, pos >= 0 {
-                        // Ease in after each jump and out at the end, so nothing clicks.
-                        var g: Float = 1
-                        if fade < 96 { g = Float(fade) / 96; fade += 1 }
-                        if remain < 160 { g *= Float(remain) / 160 }
-                        l[i] = Float(s[pos * 2]) / 32768 * g
-                        r[i] = Float(s[pos * 2 + 1]) / 32768 * g
-                        pos += 1
-                        remain -= 1
-                    } else {
-                        l[i] = 0
-                        r[i] = 0
+            let nFrames = Int(frameCount)
+            let handled = buffer.withLockIfAvailableUnchecked { state -> Bool in
+                var pos = state.readFrame, remain = state.remaining, fade = state.fadeIn
+                let count = state.samples.count / 2
+                state.samples.withUnsafeBufferPointer { s in
+                    for i in 0..<nFrames {
+                        if remain > 0, pos < count, pos >= 0 {
+                            // Ease in after each jump and out at the end, so nothing clicks.
+                            var g: Float = 1
+                            if fade < 96 { g = Float(fade) / 96; fade += 1 }
+                            if remain < 160 { g *= Float(remain) / 160 }
+                            l[i] = Float(s[pos * 2]) / 32768 * g
+                            r[i] = Float(s[pos * 2 + 1]) / 32768 * g
+                            pos += 1
+                            remain -= 1
+                        } else {
+                            l[i] = 0
+                            r[i] = 0
+                        }
                     }
                 }
+                state.readFrame = pos
+                state.remaining = remain
+                state.fadeIn = fade
+                return true
+            } ?? false
+            if !handled {
+                for i in 0..<nFrames {
+                    l[i] = 0
+                    r[i] = 0
+                }
             }
-            self.readFrame = pos
-            self.remaining = remain
-            self.fadeIn = fade
-            os_unfair_lock_unlock(&self.lock)
             return noErr
         }
         engine.attach(source)
         engine.connect(source, to: engine.mainMixerNode, format: format)
+    }
+
+    deinit {
+        renderTask?.cancel()
+        buffer.withLock { $0.remaining = 0 }
+        engine.stop()
     }
 
     /// Starts the audio output ahead of time, so the first scrub isn't delayed.
@@ -70,16 +87,17 @@ final class AudioScrubber: @unchecked Sendable {
     }
 
     func shutDown() {
-        os_unfair_lock_lock(&lock)
-        remaining = 0
-        os_unfair_lock_unlock(&lock)
+        buffer.withLock { $0.remaining = 0 }
         engine.pause()
     }
 
     private func replaceSamples(_ rendered: [Int16]) {
-        os_unfair_lock_lock(&lock)
-        samples = rendered
-        os_unfair_lock_unlock(&lock)
+        let old = buffer.withLock { state -> [Int16] in
+            let prev = state.samples
+            state.samples = rendered
+            return prev
+        }
+        _ = old
     }
 
     /// Renders the mix into memory when the edit's audio has changed since last time.
@@ -95,7 +113,13 @@ final class AudioScrubber: @unchecked Sendable {
         guard project.duration > 0, project.duration < Self.maxSeconds,
               let built = CompositionBuilder.build(project: project, media: media, renderSize: CGSize(width: 16, height: 16),
                                                    includeVideo: false, includeAudio: true), built.hasAudio else {
-            os_unfair_lock_lock(&lock); samples = []; remaining = 0; os_unfair_lock_unlock(&lock)
+            let old = buffer.withLock { state -> [Int16] in
+                let prev = state.samples
+                state.samples = []
+                state.remaining = 0
+                return prev
+            }
+            _ = old
             ready = false
             return
         }
@@ -115,11 +139,11 @@ final class AudioScrubber: @unchecked Sendable {
     /// Plays from a time on the timeline. Each call restarts the short burst from the new place.
     func play(at time: Double) {
         let frame = Int(max(0, time) * Self.rate)
-        os_unfair_lock_lock(&lock)
-        readFrame = frame
-        remaining = Int(Self.snippet * Self.rate)
-        fadeIn = 0
-        os_unfair_lock_unlock(&lock)
+        buffer.withLock { state in
+            state.readFrame = frame
+            state.remaining = Int(Self.snippet * Self.rate)
+            state.fadeIn = 0
+        }
     }
 
     private static func renderAll(_ asset: AVAsset, mix: AVAudioMix?) -> [Int16]? {
@@ -157,12 +181,12 @@ final class AudioScrubber: @unchecked Sendable {
 
     /// The mix at a time, for checking: peak level over a short stretch, 0...1.
     func peak(at time: Double, seconds: Double = 0.05) -> Float {
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
-        let a = Int(time * Self.rate) * 2, b = min(samples.count, a + Int(seconds * Self.rate) * 2)
-        guard a >= 0, a < b else { return 0 }
-        var m: Int16 = 0
-        for i in a..<b { m = max(m, abs(samples[i] == .min ? .max : samples[i])) }
-        return Float(m) / 32768
+        buffer.withLock { state in
+            let a = Int(time * Self.rate) * 2, b = min(state.samples.count, a + Int(seconds * Self.rate) * 2)
+            guard a >= 0, a < b else { return 0 }
+            var m: Int16 = 0
+            for i in a..<b { m = max(m, abs(state.samples[i] == .min ? .max : state.samples[i])) }
+            return Float(m) / 32768
+        }
     }
 }
