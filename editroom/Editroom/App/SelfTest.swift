@@ -8,6 +8,7 @@ import VideoToolbox
 @MainActor
 enum SelfTest {
     nonisolated static func runIfRequested() {
+        #if DEBUG
         let args = CommandLine.arguments
         // `--bench <dir>`: how fast the preview pipeline makes frames from the 4K clips in a folder.
         if let i = args.firstIndex(of: "--bench"), args.count > i + 1 {
@@ -67,8 +68,10 @@ enum SelfTest {
             await run(mediaDir: mediaDir, outDir: outDir)
             exit(0)
         }
+        #endif
     }
 
+    #if DEBUG
     @MainActor
     static func bench(_ dir: URL) async {
         await BaseVideo.load()
@@ -2808,4 +2811,5 @@ enum SelfTest {
         }
         log(ok ? "SELFTEST OK" : "SELFTEST FAIL")
     }
+    #endif
 }

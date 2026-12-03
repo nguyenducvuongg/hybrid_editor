@@ -47,6 +47,18 @@ private final class MockAgentProvider: AgentProvider, @unchecked Sendable {
     }
 }
 
+private final class ExtOnceGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    func acquire() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !done else { return false }
+        done = true
+        return true
+    }
+}
+
 /// Minimal in-process loopback HTTP mock answering OpenAI `/v1/chat/completions` with tool calls.
 private final class LoopbackOpenAIMockServer: @unchecked Sendable {
     private var listener: NWListener?
@@ -61,16 +73,15 @@ private final class LoopbackOpenAIMockServer: @unchecked Sendable {
             self?.handle(conn)
         }
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            var resumed = false
+            let gate = ExtOnceGate()
             l.stateUpdateHandler = { [weak self] st in
-                guard !resumed else { return }
                 switch st {
                 case .ready:
-                    resumed = true
+                    guard gate.acquire() else { return }
                     self?.port = l.port?.rawValue ?? 0
                     cont.resume()
                 case .failed(let err):
-                    resumed = true
+                    guard gate.acquire() else { return }
                     cont.resume(throwing: err)
                 default:
                     break

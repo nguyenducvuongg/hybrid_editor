@@ -1,5 +1,6 @@
 # macOS & Editors
 .DS_Store
+*.code-workspace
 *.swp
 .vscode/*
 !.vscode/extensions.json
